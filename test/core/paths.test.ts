@@ -213,6 +213,27 @@ describe('CLAUDE_STORE placeholder', () => {
   });
 });
 
+describe('paths in prose', () => {
+  const root = '/home/alice/projects/myapp';
+  const home = '/home/alice';
+
+  it('rewrites paths the model wraps in markdown or follows with punctuation', () => {
+    expect(
+      localToPortable('see `/home/alice/projects/myapp` and **/home/alice**', root, home),
+    ).toBe(`see \`${PROJECT_ROOT_PLACEHOLDER}\` and **${HOME_PLACEHOLDER}**`);
+    expect(localToPortable('PREFIX=/home/alice? yes /home/alice! #/home/alice#', root, home)).toBe(
+      `PREFIX=${HOME_PLACEHOLDER}? yes ${HOME_PLACEHOLDER}! #${HOME_PLACEHOLDER}#`,
+    );
+  });
+
+  it('still leaves a longer sibling path alone', () => {
+    expect(localToPortable('/home/alice/projects/myapp.bak', root, home)).toBe(
+      `${HOME_PLACEHOLDER}/projects/myapp.bak`,
+    );
+    expect(localToPortable('/home/alicex/file', root, home)).toBe('/home/alicex/file');
+  });
+});
+
 describe('CLAUDE_STORE_KEY placeholder', () => {
   const root = '/home/alice/projects/myapp';
   const home = '/home/alice';

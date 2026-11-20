@@ -108,6 +108,38 @@ function replacePathPrefix(text: string, from: string, to: string): string {
   return replaceWithBoundaryCheck(text, from, to);
 }
 
+/**
+ * Characters that can follow a path without being part of it: separators,
+ * whitespace, quotes and brackets, shell operators, and the markdown the
+ * model writes around paths (`` `/home/alice/app` ``, **bold**). A dot is
+ * deliberately not here: `/home/alice/app.bak` is a different path.
+ */
+const PATH_END_CHARS = new Set([
+  '/',
+  '\\',
+  '"',
+  "'",
+  '`',
+  ' ',
+  '\t',
+  '\n',
+  '\r',
+  ':',
+  ';',
+  ',',
+  ')',
+  ']',
+  '}',
+  '>',
+  '|',
+  '&',
+  '=',
+  '?',
+  '!',
+  '#',
+  '*',
+]);
+
 function replaceWithBoundaryCheck(text: string, from: string, to: string): string {
   if (!text.includes(from)) return text;
 
@@ -129,25 +161,7 @@ function replaceWithBoundaryCheck(text: string, from: string, to: string): strin
     // that would make this a substring of a longer path.
     // e.g., /home/user should match in "/home/user/project" (followed by /)
     //       but /home/us should NOT match in "/home/user" (followed by 'e')
-    const isAfterBoundary =
-      afterChar === '' || // end of string
-      afterChar === '/' ||
-      afterChar === '\\' ||
-      afterChar === '"' ||
-      afterChar === "'" ||
-      afterChar === ' ' ||
-      afterChar === '\t' ||
-      afterChar === '\n' ||
-      afterChar === '\r' ||
-      afterChar === ':' ||
-      afterChar === ';' ||
-      afterChar === ',' ||
-      afterChar === ')' ||
-      afterChar === ']' ||
-      afterChar === '}' ||
-      afterChar === '>' ||
-      afterChar === '|' ||
-      afterChar === '&';
+    const isAfterBoundary = afterChar === '' || PATH_END_CHARS.has(afterChar);
 
     if (isAfterBoundary) {
       parts.push(text.slice(searchStart, idx));
