@@ -247,11 +247,22 @@ describe('CLAUDE_STORE_KEY placeholder', () => {
     );
   });
 
-  it('leaves the key alone when it is not a whole path component', () => {
-    const longer = `/tmp/claude-1000/${key}-old/x`;
-    const embedded = `/tmp/claude-1000/x${key}/y`;
-    expect(localToPortable(longer, root, home, store)).toBe(longer);
-    expect(localToPortable(embedded, root, home, store)).toBe(embedded);
+  it('rewrites the key as a bare value and at the start of worktree keys', () => {
+    const json = `{"project": "${key}", "worktree": "/x/${key}--claude-worktrees-fix"}`;
+    expect(localToPortable(json, root, home, store)).toBe(
+      `{"project": "${CLAUDE_STORE_KEY_PLACEHOLDER}", "worktree": "/x/${CLAUDE_STORE_KEY_PLACEHOLDER}--claude-worktrees-fix"}`,
+    );
+  });
+
+  it('leaves the key alone when it is glued to letters or digits', () => {
+    for (const text of [`/tmp/x${key}/y`, `/tmp/${key}2/y`]) {
+      expect(localToPortable(text, root, home, store)).toBe(text);
+    }
+  });
+
+  it('does not treat a short key as a token', () => {
+    const shortStore = '/home/alice/.claude/projects/-a';
+    expect(localToPortable('ls -a /tmp', '/a', home, shortStore)).toBe('ls -a /tmp');
   });
 
   it('maps the key to the receiver key on import', () => {

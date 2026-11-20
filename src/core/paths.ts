@@ -57,7 +57,7 @@ export function localToPortable(
   if (localStoreDir) {
     result = replacePathPrefix(result, localStoreDir, CLAUDE_STORE_PLACEHOLDER);
     const key = storeKey(localStoreDir);
-    if (key) result = replacePathPrefix(result, `/${key}`, `/${CLAUDE_STORE_KEY_PLACEHOLDER}`);
+    if (isDistinctiveKey(key)) result = replaceToken(result, key, CLAUDE_STORE_KEY_PLACEHOLDER);
   }
   result = replacePathPrefix(result, localRoot, PROJECT_ROOT_PLACEHOLDER);
   result = replacePathPrefix(result, localHome, HOME_PLACEHOLDER);
@@ -86,6 +86,38 @@ export function portableToLocal(
     if (key) result = replacePathPrefix(result, CLAUDE_STORE_KEY_PLACEHOLDER, key);
   }
   return result;
+}
+
+/**
+ * Replace `token` wherever it is not glued to letters or digits on either
+ * side. Used for the store key, which shows up as a path component, as a
+ * bare JSON value, and as the start of related keys (worktrees append
+ * `--claude-worktrees-…`); each of those carries the sender's path.
+ */
+function replaceToken(text: string, token: string, to: string): string {
+  if (!text.includes(token)) return text;
+  const isWordChar = (ch: string | undefined) => ch !== undefined && /[A-Za-z0-9]/.test(ch);
+  const parts: string[] = [];
+  let cursor = 0;
+  for (let idx = text.indexOf(token); idx !== -1; idx = text.indexOf(token, idx + 1)) {
+    if (idx < cursor) continue;
+    const end = idx + token.length;
+    if (isWordChar(text[idx - 1]) || isWordChar(text[end])) continue;
+    parts.push(text.slice(cursor, idx), to);
+    cursor = end;
+  }
+  if (cursor === 0) return text;
+  parts.push(text.slice(cursor));
+  return parts.join('');
+}
+
+/**
+ * Is a store key specific enough to replace as a free-standing token?
+ * A project at `/a` has the key `-a`, which would match command-line
+ * flags; real keys have several dash-separated parts.
+ */
+function isDistinctiveKey(key: string): boolean {
+  return key.length >= 8 && key.split('-').filter(Boolean).length >= 3;
 }
 
 /** Last component of a store directory path, i.e. its key. */
