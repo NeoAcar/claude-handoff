@@ -6,6 +6,7 @@ import {
   PROJECT_ROOT_PLACEHOLDER,
   HOME_PLACEHOLDER,
   CLAUDE_STORE_PLACEHOLDER,
+  CLAUDE_STORE_KEY_PLACEHOLDER,
 } from '../../src/core/paths.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -208,6 +209,36 @@ describe('CLAUDE_STORE placeholder', () => {
     // explicit.
     expect(localToPortable(text, root, home)).toBe(
       `${HOME_PLACEHOLDER}/.claude/projects/-home-alice-projects-myapp/memory/foo.md`,
+    );
+  });
+});
+
+describe('CLAUDE_STORE_KEY placeholder', () => {
+  const root = '/home/alice/projects/myapp';
+  const home = '/home/alice';
+  const key = '-home-alice-projects-myapp';
+  const store = `/home/alice/.claude/projects/${key}`;
+
+  it('rewrites the store key in scratchpad and task paths under /tmp', () => {
+    const text = `Scratchpad: /tmp/claude-1000/${key}/0c1d-sid/scratchpad and /tmp/claude-1000/${key}/0c1d-sid/tasks/x.out`;
+    expect(localToPortable(text, root, home, store)).toBe(
+      `Scratchpad: /tmp/claude-1000/${CLAUDE_STORE_KEY_PLACEHOLDER}/0c1d-sid/scratchpad and /tmp/claude-1000/${CLAUDE_STORE_KEY_PLACEHOLDER}/0c1d-sid/tasks/x.out`,
+    );
+  });
+
+  it('leaves the key alone when it is not a whole path component', () => {
+    const longer = `/tmp/claude-1000/${key}-old/x`;
+    const embedded = `/tmp/claude-1000/x${key}/y`;
+    expect(localToPortable(longer, root, home, store)).toBe(longer);
+    expect(localToPortable(embedded, root, home, store)).toBe(embedded);
+  });
+
+  it('maps the key to the receiver key on import', () => {
+    const neoKey = '-Users-neo-work-myapp';
+    const neoStore = `/Users/neo/.claude/projects/${neoKey}`;
+    const portable = localToPortable(`/tmp/claude-1000/${key}/sid/scratchpad`, root, home, store);
+    expect(portableToLocal(portable, '/Users/neo/work/myapp', '/Users/neo', neoStore)).toBe(
+      `/tmp/claude-1000/${neoKey}/sid/scratchpad`,
     );
   });
 });

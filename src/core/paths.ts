@@ -21,6 +21,15 @@ export const HOME_PLACEHOLDER = '{{HOME}}';
  * would land on a non-existent path after import.
  */
 export const CLAUDE_STORE_PLACEHOLDER = '{{CLAUDE_STORE}}';
+/**
+ * The store directory's name on its own (`-home-alice-app`). Claude Code
+ * also uses it outside `~/.claude/projects/` — every session's scratchpad
+ * and task directories live under `/tmp/claude-<uid>/<key>/<sessionId>/`
+ * (2.1.32x), and those paths appear in the system prompt and in tool
+ * calls. The key is the project's absolute path with dashes, so leaving it
+ * would ship the sender's username and directory layout.
+ */
+export const CLAUDE_STORE_KEY_PLACEHOLDER = '{{CLAUDE_STORE_KEY}}';
 
 // --- Path rewriting ---
 
@@ -30,8 +39,10 @@ export const CLAUDE_STORE_PLACEHOLDER = '{{CLAUDE_STORE}}';
  * Replacement order matters — longest / most specific first:
  *   1. The Claude store directory, if given. Typically a subpath of HOME,
  *      so it must run before the HOME pass.
- *   2. The project root, which itself often sits inside HOME.
- *   3. HOME.
+ *   2. The store directory's name wherever else it appears as a path
+ *      component (scratchpad and task directories under /tmp).
+ *   3. The project root, which itself often sits inside HOME.
+ *   4. HOME.
  *
  * Only replaces at path-component boundaries to avoid substring disasters
  * (e.g., a project named "auth" must not rewrite the word "auth" in code).
@@ -45,6 +56,8 @@ export function localToPortable(
   let result = text;
   if (localStoreDir) {
     result = replacePathPrefix(result, localStoreDir, CLAUDE_STORE_PLACEHOLDER);
+    const key = storeKey(localStoreDir);
+    if (key) result = replacePathPrefix(result, `/${key}`, `/${CLAUDE_STORE_KEY_PLACEHOLDER}`);
   }
   result = replacePathPrefix(result, localRoot, PROJECT_ROOT_PLACEHOLDER);
   result = replacePathPrefix(result, localHome, HOME_PLACEHOLDER);
@@ -69,8 +82,16 @@ export function portableToLocal(
   result = replacePathPrefix(result, HOME_PLACEHOLDER, localHome);
   if (localStoreDir) {
     result = replacePathPrefix(result, CLAUDE_STORE_PLACEHOLDER, localStoreDir);
+    const key = storeKey(localStoreDir);
+    if (key) result = replacePathPrefix(result, CLAUDE_STORE_KEY_PLACEHOLDER, key);
   }
   return result;
+}
+
+/** Last component of a store directory path, i.e. its key. */
+function storeKey(storeDir: string): string {
+  const parts = storeDir.split(/[\\/]/).filter((p) => p.length > 0);
+  return parts[parts.length - 1] ?? '';
 }
 
 /**
