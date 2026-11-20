@@ -198,6 +198,7 @@ export async function extractSessionMeta(filePath: string): Promise<SessionMeta>
   const activity = new ActivityCollector();
   const emails = new Set<string>();
   const orgUuids = new Set<string>();
+  const accountUuids = new Set<string>();
   let firstTimestamp: string | undefined;
   let lastTimestamp: string | undefined;
   let recordCount = 0;
@@ -235,10 +236,11 @@ export async function extractSessionMeta(filePath: string): Promise<SessionMeta>
       lastPrompt = (record as Record<string, unknown>).lastPrompt as string | undefined;
     }
 
-    if (record.type === 'attachment') {
+    if (record.type === 'attachment' || record.type === 'session-owner') {
       const found = extractAccountIdentity(record);
       for (const e of found.emails) emails.add(e);
       for (const o of found.orgUuids) orgUuids.add(o);
+      for (const a of found.accountUuids) accountUuids.add(a);
     }
   });
 
@@ -258,7 +260,7 @@ export async function extractSessionMeta(filePath: string): Promise<SessionMeta>
     recordCount,
     stats,
     claudeCodeVersion,
-    identity: { emails: [...emails], orgUuids: [...orgUuids] },
+    identity: { emails: [...emails], orgUuids: [...orgUuids], accountUuids: [...accountUuids] },
     activity: activity.result(),
   };
 }

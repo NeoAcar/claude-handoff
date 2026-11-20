@@ -86,7 +86,11 @@ export async function runDoctor(
         continue;
       }
       newestVersion ??= meta.claudeCodeVersion;
-      if (meta.identity.emails.length > 0 || meta.identity.orgUuids.length > 0) {
+      if (
+        meta.identity.emails.length > 0 ||
+        meta.identity.orgUuids.length > 0 ||
+        meta.identity.accountUuids.length > 0
+      ) {
         identityFound = true;
       }
     }
@@ -180,7 +184,11 @@ export async function runDoctor(
   }
 
   if (identityFound) {
-    add('ok', 'Account identity', 'email / organization ID found in sessions; export scrubs them');
+    add(
+      'ok',
+      'Account identity',
+      'email / account and organization IDs found in sessions; export scrubs them',
+    );
   }
 
   return checks;

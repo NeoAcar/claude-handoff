@@ -64,27 +64,40 @@ function isSignedThinkingBlock(item: unknown): boolean {
 export interface AccountIdentity {
   emails: string[];
   orgUuids: string[];
+  /** The signed-in account's own UUID (`session-owner` records, Claude Code 2.1.32x). */
+  accountUuids: string[];
 }
 
-/** Stand-in for a scrubbed org UUID; keeps the field UUID-shaped. */
+/** Stand-in for a scrubbed org or account UUID; keeps the field UUID-shaped. */
 export const ORG_UUID_PLACEHOLDER = '00000000-0000-0000-0000-000000000000';
 
 const EMAIL_REGEX = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
 
 /**
- * Pull the account email and organization UUID out of the `attachment`
- * records that carry them (observed on Claude Code 2.1.x):
+ * Pull account identifiers out of the records that carry them:
  *
  *   attachment.type === 'session_context' → attachment.context.userEmail
  *     (a sentence containing the signed-in account's email)
  *   attachment.type === 'credential_org'  → attachment.organizationUuid
+ *   type === 'session-owner'              → accountUuid, organizationUuid
+ *     (added in Claude Code 2.1.32x)
  *
- * Neither is a secret the pattern redactor would catch, but both
- * identify the exporting account and would otherwise be committed with
+ * None of these is a secret the pattern redactor would catch, but each
+ * identifies the exporting account and would otherwise be committed with
  * the bundle. Returns empty lists for any other record.
  */
 export function extractAccountIdentity(record: SessionRecord): AccountIdentity {
-  const identity: AccountIdentity = { emails: [], orgUuids: [] };
+  const identity: AccountIdentity = { emails: [], orgUuids: [], accountUuids: [] };
+  const isUuid = (v: unknown): v is string =>
+    typeof v === 'string' && v.length > 0 && v !== ORG_UUID_PLACEHOLDER;
+
+  if (record.type === 'session-owner') {
+    const owner = record as { accountUuid?: unknown; organizationUuid?: unknown };
+    if (isUuid(owner.accountUuid)) identity.accountUuids.push(owner.accountUuid);
+    if (isUuid(owner.organizationUuid)) identity.orgUuids.push(owner.organizationUuid);
+    return identity;
+  }
+
   if (record.type !== 'attachment') return identity;
   const attachment = (record as { attachment?: unknown }).attachment;
   if (typeof attachment !== 'object' || attachment === null) return identity;
@@ -96,12 +109,7 @@ export function extractAccountIdentity(record: SessionRecord): AccountIdentity {
       identity.emails.push(...(userEmail.match(EMAIL_REGEX) ?? []));
     }
   }
-  if (
-    att.type === 'credential_org' &&
-    typeof att.organizationUuid === 'string' &&
-    att.organizationUuid.length > 0 &&
-    att.organizationUuid !== ORG_UUID_PLACEHOLDER
-  ) {
+  if (att.type === 'credential_org' && isUuid(att.organizationUuid)) {
     identity.orgUuids.push(att.organizationUuid);
   }
   return identity;
@@ -117,5 +125,6 @@ export function identityRedactionPatterns(identity: AccountIdentity): RedactionP
   return [
     ...identity.emails.map((e) => literalPattern('account-email', e, '[REDACTED:account-email]')),
     ...identity.orgUuids.map((o) => literalPattern('account-org', o, ORG_UUID_PLACEHOLDER)),
+    ...identity.accountUuids.map((a) => literalPattern('account-id', a, ORG_UUID_PLACEHOLDER)),
   ];
 }

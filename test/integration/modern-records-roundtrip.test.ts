@@ -121,7 +121,7 @@ describe('modern record shapes round-trip', () => {
     expect(meta.aiTitle).toBe(`Modern record shapes for ${EMAIL}`);
     expect(sessionTitle(meta)).toBe(`Modern record shapes for ${EMAIL}`);
     expect(sessionTitle({ ...meta, customTitle: 'Mine' })).toBe('Mine');
-    expect(meta.identity).toEqual({ emails: [EMAIL], orgUuids: [ORG_UUID] });
+    expect(meta.identity).toEqual({ emails: [EMAIL], orgUuids: [ORG_UUID], accountUuids: [] });
   });
 
   it('scrubs account identity and carries tool-results across machines', async () => {

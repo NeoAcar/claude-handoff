@@ -94,12 +94,41 @@ describe('extractAccountIdentity', () => {
     expect(extractAccountIdentity(record)).toEqual({
       emails: ['dev.one+x@mail.example.org'],
       orgUuids: [],
+      accountUuids: [],
     });
   });
 
   it('reads the org UUID out of a credential_org attachment', () => {
     const record = attachment({ type: 'credential_org', organizationUuid: 'abc-123' });
-    expect(extractAccountIdentity(record)).toEqual({ emails: [], orgUuids: ['abc-123'] });
+    expect(extractAccountIdentity(record)).toEqual({
+      emails: [],
+      orgUuids: ['abc-123'],
+      accountUuids: [],
+    });
+  });
+
+  it('reads the account and org UUIDs out of a session-owner record', () => {
+    const record = {
+      type: 'session-owner',
+      accountUuid: 'acct-1',
+      organizationUuid: 'org-1',
+      sessionId: 's',
+    } as SessionRecord;
+    expect(extractAccountIdentity(record)).toEqual({
+      emails: [],
+      orgUuids: ['org-1'],
+      accountUuids: ['acct-1'],
+    });
+    const scrubbed = {
+      type: 'session-owner',
+      accountUuid: ORG_UUID_PLACEHOLDER,
+      organizationUuid: ORG_UUID_PLACEHOLDER,
+    } as SessionRecord;
+    expect(extractAccountIdentity(scrubbed)).toEqual({
+      emails: [],
+      orgUuids: [],
+      accountUuids: [],
+    });
   });
 
   it('ignores an already-scrubbed org UUID', () => {
@@ -108,7 +137,7 @@ describe('extractAccountIdentity', () => {
   });
 
   it('ignores other attachments, other record types, and malformed shapes', () => {
-    const empty = { emails: [], orgUuids: [] };
+    const empty = { emails: [], orgUuids: [], accountUuids: [] };
     expect(extractAccountIdentity(attachment({ type: 'date', date: 'a@b.co' }))).toEqual(empty);
     expect(extractAccountIdentity(attachment(null))).toEqual(empty);
     expect(extractAccountIdentity(attachment({ type: 'session_context' }))).toEqual(empty);
@@ -123,18 +152,24 @@ describe('identityRedactionPatterns', () => {
     const patterns = identityRedactionPatterns({
       emails: ['a.b@example.com'],
       orgUuids: ['1111-2222'],
+      accountUuids: ['3333-4444'],
     });
     const { text, hits } = redactText(
-      'mail a.b@example.com / A.B@Example.com / aXb@example.com / org 1111-2222',
+      'mail a.b@example.com / A.B@Example.com / aXb@example.com / org 1111-2222 / acct 3333-4444',
       patterns,
     );
     expect(text).toBe(
-      `mail [REDACTED:account-email] / [REDACTED:account-email] / aXb@example.com / org ${ORG_UUID_PLACEHOLDER}`,
+      `mail [REDACTED:account-email] / [REDACTED:account-email] / aXb@example.com / org ${ORG_UUID_PLACEHOLDER} / acct ${ORG_UUID_PLACEHOLDER}`,
     );
-    expect(hits.map((h) => h.pattern)).toEqual(['account-email', 'account-email', 'account-org']);
+    expect(hits.map((h) => h.pattern)).toEqual([
+      'account-email',
+      'account-email',
+      'account-org',
+      'account-id',
+    ]);
   });
 
   it('returns no patterns for an empty identity', () => {
-    expect(identityRedactionPatterns({ emails: [], orgUuids: [] })).toEqual([]);
+    expect(identityRedactionPatterns({ emails: [], orgUuids: [], accountUuids: [] })).toEqual([]);
   });
 });
