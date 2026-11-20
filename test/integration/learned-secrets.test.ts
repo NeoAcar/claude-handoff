@@ -92,4 +92,46 @@ describe('learned secrets', () => {
     );
     expect(main).toContain(TOKEN);
   });
+
+  it('learns from subagent transcripts as well', async () => {
+    const { project } = await seed();
+    const home = process.env.HOME!;
+    const store = join(home, '.claude', 'projects', sanitizeProjectKey(project));
+    const sub = join(store, 'newer-1111', 'subagents');
+    await mkdir(sub, { recursive: true });
+    const pw = 'Qx7-orchid-41-Lamp';
+    await writeFile(
+      join(sub, 'agent-a.jsonl'),
+      JSON.stringify({
+        type: 'user',
+        sessionId: 'newer-1111',
+        message: { content: `PASSWORD=${pw}` },
+      }) + '\n',
+    );
+    await writeFile(
+      join(store, 'newer-1111.jsonl'),
+      JSON.stringify({
+        type: 'user',
+        sessionId: 'newer-1111',
+        cwd: project,
+        uuid: 'n',
+        parentUuid: null,
+        timestamp: '2026-11-03T00:00:00Z',
+        message: { role: 'user', content: `psql with ${pw} worked` },
+      }) + '\n',
+    );
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    await exportCommand(project, {
+      dryRun: false,
+      noRedact: false,
+      iKnowWhatImDoing: false,
+      session: 'newer',
+    });
+    const main = await readFile(
+      join(project, '.claude-shared', 'sessions', 'newer-1111', 'main.jsonl'),
+      'utf-8',
+    );
+    expect(main).not.toContain(pw);
+    expect(main).toContain('psql with [REDACTED:password] worked');
+  });
 });

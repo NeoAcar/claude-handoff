@@ -31,6 +31,7 @@ import {
 import type { SourceArtifact } from '../core/store.js';
 import {
   extractSessionMeta,
+  learnSecretsFromFile,
   fullSessionTitle,
   sessionTitle,
   matchesSessionSelector,
@@ -167,9 +168,17 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
 
   // Secrets recognised by their label in one place (`API_KEY=…`) are
   // scrubbed everywhere else too, where the label is missing.
-  const learnedPatterns = learnedRedactionPatterns(
-    [...metaByFile.values()].flatMap((m) => m.learnedSecrets ?? []),
-  );
+  // Sidecars (subagent transcripts, tool output) are learned from too: a
+  // value labelled only there may be repeated bare anywhere.
+  const learned = [...metaByFile.values()].flatMap((m) => m.learnedSecrets ?? []);
+  if (!options.noRedact) {
+    for (const f of metaByFile.keys()) {
+      for (const sidecar of await collectSessionArtifacts(f)) {
+        learned.push(...(await learnSecretsFromFile(sidecar.sourcePath)));
+      }
+    }
+  }
+  const learnedPatterns = learnedRedactionPatterns(learned);
 
   // Apply filters
   if (options.session) {

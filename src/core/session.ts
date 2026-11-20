@@ -5,7 +5,7 @@
  */
 
 import { createReadStream, createWriteStream } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { readdir, readFile, stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { extractAccountIdentity } from './sanitizeRecord.js';
@@ -292,6 +292,32 @@ export async function extractSessionMeta(
     activity: activity.result(),
     ...(options.learnSecrets ? { learnedSecrets } : {}),
   };
+}
+
+/**
+ * Labelled secret values in a session's sidecar file (subagent transcript,
+ * subagent metadata, persisted tool output). JSONL is streamed; other
+ * files are small enough to read whole. Binary files yield nothing.
+ */
+export async function learnSecretsFromFile(filePath: string): Promise<LearnedSecret[]> {
+  const learned: LearnedSecret[] = [];
+  const collect = (text: string) => learned.push(...learnSecretValues(text));
+  if (filePath.endsWith('.jsonl')) {
+    await streamRecords(filePath, (record) => forEachString(record, collect));
+    return learned;
+  }
+  const content = await readFile(filePath, 'utf-8');
+  if (content.includes('\u0000')) return learned;
+  if (filePath.endsWith('.json')) {
+    try {
+      forEachString(JSON.parse(content), collect);
+      return learned;
+    } catch {
+      // not valid JSON: fall back to the raw text
+    }
+  }
+  collect(content);
+  return learned;
 }
 
 // --- Streaming write ---

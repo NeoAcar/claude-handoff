@@ -317,6 +317,14 @@ function isLearnable(value: string): boolean {
   if (/^[A-Za-z]+$/.test(value)) return false;
   if (new Set(value).size < 4) return false; // xxxxxxxx, ********, 11111111
   if (/^\$|\$\{|%[A-Z_]+%|process\.env|os\.environ|getenv/.test(value)) return false;
+  // Things that sit after a label without being secrets: numbers, URLs,
+  // type expressions (`string|null`) and paths (`/usr/local/bin/node`,
+  // `node_modules/.bin`, `localhost:5432/db`). Base64 key material can
+  // contain `/` too, but it mixes cases and has no path-like segments.
+  if (/^\d+$/.test(value) && value.length < 12) return false;
+  if (value.includes('://') || value.includes('|')) return false;
+  if (/^(?:[A-Za-z]:)?[\\/~.]/.test(value) || value.includes('/.')) return false;
+  if (/^[a-z0-9_.:-]+\/[a-z0-9_./:-]*$/.test(value)) return false;
   return true;
 }
 
@@ -371,7 +379,13 @@ export function learnedRedactionPatterns(learned: LearnedSecret[]): RedactionPat
   for (const entry of learned) if (!byValue.has(entry.value)) byValue.set(entry.value, entry);
   return [...byValue.values()]
     .sort((a, b) => b.value.length - a.value.length)
-    .flatMap((e) => knownValuePatterns(e.pattern, e.value, `[REDACTED:${e.pattern}]`));
+    .flatMap((e) =>
+      knownValuePatterns(e.pattern, e.value, `[REDACTED:${e.pattern}]`).map((p) => ({
+        ...p,
+        // Whole tokens only: a learned value must not bite into a longer word.
+        regex: new RegExp(`(?<![A-Za-z0-9_])(?:${p.regex.source})(?![A-Za-z0-9_])`, p.regex.flags),
+      })),
+    );
 }
 
 /**

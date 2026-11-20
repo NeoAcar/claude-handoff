@@ -407,6 +407,12 @@ describe('learnSecretValues', () => {
       'password=<your-password>',
       'password=short1',
       'password=[REDACTED:password]',
+      'password: /usr/local/bin/node',
+      'password: string|null',
+      'password=https://example.com/docs',
+      'password: node_modules/.bin',
+      'password: localhost:5432/db',
+      'password: 12345678',
     ]) {
       expect(values(text), text).toEqual([]);
     }
@@ -414,6 +420,19 @@ describe('learnSecretValues', () => {
 });
 
 describe('learnedRedactionPatterns', () => {
+  it('only matches the learned value as a whole token', () => {
+    const patterns = learnedRedactionPatterns([{ pattern: 'password', value: 'hunter2-x9' }]);
+    expect(redactText('a hunter2-x9 b hunter2-x9z c', patterns).text).toBe(
+      'a [REDACTED:password] b hunter2-x9z c',
+    );
+  });
+
+  it('still learns base64-like secrets that contain a slash', () => {
+    expect(learnSecretValues('password: Ab3/Kq9+Zx72Lm/Pw4Rt').map((l) => l.value)).toEqual([
+      'Ab3/Kq9+Zx72Lm/Pw4Rt',
+    ]);
+  });
+
   it('scrubs a learned value where it appears without its label', () => {
     const learned = learnSecretValues('API_KEY=z8Kq2Lm9Pw4Rt6Yv1Bn');
     const text = 'echo z8Kq2Lm9Pw4Rt6Yv1Bn | gh auth login --with-token';
