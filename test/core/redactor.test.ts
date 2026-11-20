@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   redactText,
   deepRedact,
+  learnedRedactionPatterns,
+  learnSecretValues,
   literalPattern,
   parseCustomPatterns,
 } from '../../src/core/redactor.js';
@@ -374,5 +376,61 @@ describe('pattern fixes from the 0.3.0 audit', () => {
     const started = Date.now();
     redactText('password' + ' '.repeat(60_000) + 'x');
     expect(Date.now() - started).toBeLessThan(2000);
+  });
+});
+
+describe('learnSecretValues', () => {
+  const values = (text: string) => learnSecretValues(text).map((l) => `${l.pattern}:${l.value}`);
+
+  it('learns values that labelled patterns find, without the quoting', () => {
+    expect(values('password="Tr0ub4dor&3";')).toEqual(['password:Tr0ub4dor&3']);
+    expect(values('API_KEY=z8Kq2Lm9Pw4Rt6Yv1Bn')).toEqual([
+      'secret-assignment:z8Kq2Lm9Pw4Rt6Yv1Bn',
+    ]);
+    expect(values('postgres://app:s3cret-pw-9@db:5432/x')).toEqual(['url-password:s3cret-pw-9']);
+    expect(values('Authorization: Bearer abcDEF123456ghiJKL7890mnop')).toEqual([
+      'bearer:abcDEF123456ghiJKL7890mnop',
+    ]);
+  });
+
+  it('does not learn values a shape pattern already catches everywhere', () => {
+    expect(values('x-api-key: sk-ant-api03-Zx9Kq2Lm8Pw4')).toEqual([]);
+    expect(values('token=ghp_' + 'a1B2c3D4e5F6g7H8i9J0'.repeat(2))).toEqual([]);
+  });
+
+  it('does not learn plain words, placeholders or variable references', () => {
+    for (const text of [
+      'password: required',
+      'password=********',
+      'password=${DB_PASSWORD}',
+      'password: process.env.DB_PASSWORD',
+      'password=<your-password>',
+      'password=short1',
+      'password=[REDACTED:password]',
+    ]) {
+      expect(values(text), text).toEqual([]);
+    }
+  });
+});
+
+describe('learnedRedactionPatterns', () => {
+  it('scrubs a learned value where it appears without its label', () => {
+    const learned = learnSecretValues('API_KEY=z8Kq2Lm9Pw4Rt6Yv1Bn');
+    const text = 'echo z8Kq2Lm9Pw4Rt6Yv1Bn | gh auth login --with-token';
+    expect(redactText(text).text).toBe(text); // the label-based pattern alone misses it
+    expect(redactText(text, learnedRedactionPatterns(learned)).text).toBe(
+      'echo [REDACTED:secret-assignment] | gh auth login --with-token',
+    );
+  });
+
+  it('dedupes values and replaces longer ones whole', () => {
+    const patterns = learnedRedactionPatterns([
+      { pattern: 'password', value: 'abc12345' },
+      { pattern: 'password', value: 'abc12345-and-more' },
+      { pattern: 'bearer', value: 'abc12345' },
+    ]);
+    expect(redactText('x abc12345-and-more y abc12345', patterns).text).toBe(
+      'x [REDACTED:password] y [REDACTED:password]',
+    );
   });
 });

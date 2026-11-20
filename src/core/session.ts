@@ -13,6 +13,8 @@ import type { AccountIdentity } from './sanitizeRecord.js';
 import { titleFromRecord, truncateTitle } from './title.js';
 import { ActivityCollector } from './activity.js';
 import type { SessionActivity } from './activity.js';
+import { learnSecretValues } from './redactor.js';
+import type { LearnedSecret } from './redactor.js';
 
 // --- Types ---
 
@@ -43,6 +45,11 @@ export interface SessionMeta {
   claudeCodeVersion?: string;
   /** Account identifiers Claude Code recorded in this transcript. */
   identity: AccountIdentity;
+  /**
+   * Values found next to a secret label (`password=`, `Bearer `, …), only
+   * when asked for — export scrubs them everywhere else they appear.
+   */
+  learnedSecrets?: LearnedSecret[];
   /** What the session did, from its tool calls (see `activity.ts`). */
   activity: SessionActivity;
 }
@@ -188,7 +195,24 @@ export async function readAllRecords(filePath: string): Promise<SessionRecord[]>
  * Extract metadata from a session file by scanning key record types.
  * Does not load the entire file — streams and picks out metadata records.
  */
-export async function extractSessionMeta(filePath: string): Promise<SessionMeta> {
+export interface ExtractMetaOptions {
+  /** Also collect values found by the label-based secret patterns. Costs a regex pass over every string. */
+  learnSecrets?: boolean;
+}
+
+/** Call `fn` on every string inside a JSON-compatible value. */
+function forEachString(value: unknown, fn: (s: string) => void): void {
+  if (typeof value === 'string') fn(value);
+  else if (Array.isArray(value)) for (const item of value) forEachString(item, fn);
+  else if (value !== null && typeof value === 'object') {
+    for (const item of Object.values(value)) forEachString(item, fn);
+  }
+}
+
+export async function extractSessionMeta(
+  filePath: string,
+  options: ExtractMetaOptions = {},
+): Promise<SessionMeta> {
   let sessionId: string | undefined;
   let customTitle: string | undefined;
   let aiTitle: string | undefined;
@@ -196,6 +220,7 @@ export async function extractSessionMeta(filePath: string): Promise<SessionMeta>
   let lastPrompt: string | undefined;
   let claudeCodeVersion: string | undefined;
   const activity = new ActivityCollector();
+  const learnedSecrets: LearnedSecret[] = [];
   const emails = new Set<string>();
   const orgUuids = new Set<string>();
   const accountUuids = new Set<string>();
@@ -206,6 +231,9 @@ export async function extractSessionMeta(filePath: string): Promise<SessionMeta>
   const stats = await streamRecords(filePath, (record) => {
     recordCount++;
     activity.add(record);
+    if (options.learnSecrets) {
+      forEachString(record, (text) => learnedSecrets.push(...learnSecretValues(text)));
+    }
 
     if (record.sessionId && !sessionId) {
       sessionId = record.sessionId;
@@ -262,6 +290,7 @@ export async function extractSessionMeta(filePath: string): Promise<SessionMeta>
     claudeCodeVersion,
     identity: { emails: [...emails], orgUuids: [...orgUuids], accountUuids: [...accountUuids] },
     activity: activity.result(),
+    ...(options.learnSecrets ? { learnedSecrets } : {}),
   };
 }
 

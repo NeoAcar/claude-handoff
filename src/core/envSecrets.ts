@@ -13,7 +13,7 @@
 
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { literalPattern } from './redactor.js';
+import { knownValuePatterns } from './redactor.js';
 import type { RedactionPattern } from './redactor.js';
 
 export interface EnvEntry {
@@ -261,17 +261,9 @@ function passwordFromUrl(value: string): string | undefined {
  * connection strings percent-encode passwords.
  */
 export function envRedactionPatterns(secrets: EnvSecret[]): RedactionPattern[] {
-  const patterns: RedactionPattern[] = [];
-  const seen = new Set<string>();
-  for (const { key, value } of secrets) {
-    const spellings = [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)];
-    for (const spelling of spellings) {
-      if (seen.has(spelling)) continue;
-      seen.add(spelling);
-      patterns.push(literalPattern('env-value', spelling, `[REDACTED:env:${key}]`, true));
-    }
-  }
-  return patterns;
+  return secrets.flatMap(({ key, value }) =>
+    knownValuePatterns('env-value', value, `[REDACTED:env:${key}]`),
+  );
 }
 
 // --- Discovery ---

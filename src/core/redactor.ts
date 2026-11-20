@@ -270,6 +270,111 @@ export function literalPattern(
 }
 
 /**
+ * Literal patterns for one known value in every spelling it tends to take
+ * in a transcript: as written, JSON-escaped (transcripts embed serialized
+ * JSON inside strings) and URL-encoded (connection strings, query
+ * strings). Matching is case-sensitive.
+ */
+export function knownValuePatterns(
+  name: string,
+  value: string,
+  replacement: string,
+): RedactionPattern[] {
+  const spellings = new Set([value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)]);
+  return [...spellings].map((spelling) => literalPattern(name, spelling, replacement, true));
+}
+
+// --- Learning values from labelled secrets ---
+
+/**
+ * Default patterns that recognise a secret by the label in front of it
+ * (`password=`, `api_key:`, `Bearer `, `postgres://user:…@`) rather than
+ * by its shape. They only fire next to the label, so the same value
+ * printed elsewhere on its own (`curl -H "x-key: <value>"`) would slip
+ * through. Export therefore learns these values first and scrubs them
+ * everywhere as literals. Each entry extracts the bare value from a match.
+ */
+const LEARNABLE: Record<string, (match: string) => string> = {
+  'aws-secret': (m) => m,
+  password: (m) => m,
+  'secret-assignment': (m) => m,
+  'url-password': (m) => m,
+  bearer: (m) => m.replace(/^[Bb]earer /, ''),
+};
+
+const MIN_LEARNED_LENGTH = 8;
+
+/**
+ * Would scrubbing this value everywhere be safe? It has to be long enough,
+ * not a variable reference or placeholder, and not a plain word — a
+ * `password: required` in a schema must not turn every "required" in the
+ * transcript into a marker. A value made only of letters is therefore
+ * left to the labelled pattern alone.
+ */
+function isLearnable(value: string): boolean {
+  if (value.length < MIN_LEARNED_LENGTH) return false;
+  if (EXISTING_MARKER.test(value) || value.includes('{{')) return false;
+  if (/^[A-Za-z]+$/.test(value)) return false;
+  if (new Set(value).size < 4) return false; // xxxxxxxx, ********, 11111111
+  if (/^\$|\$\{|%[A-Z_]+%|process\.env|os\.environ|getenv/.test(value)) return false;
+  return true;
+}
+
+/**
+ * Is the whole value already recognised by a shape-based default pattern
+ * (an `sk-ant-…` key, a `ghp_…` token)? Those are caught wherever they
+ * appear, so learning them adds nothing and would only relabel the hit.
+ */
+function matchedByShape(value: string): boolean {
+  return DEFAULT_PATTERNS.some((pattern) => {
+    if (LEARNABLE[pattern.name]) return false;
+    const match = new RegExp(pattern.regex.source, pattern.regex.flags.replace('g', '')).exec(
+      value,
+    );
+    return match !== null && match[0] === value;
+  });
+}
+
+export interface LearnedSecret {
+  /** Name of the default pattern that found it. */
+  pattern: string;
+  value: string;
+}
+
+/** Values the labelled default patterns find in `text`, cleaned and filtered. */
+export function learnSecretValues(text: string): LearnedSecret[] {
+  const found: LearnedSecret[] = [];
+  for (const pattern of DEFAULT_PATTERNS) {
+    const extract = LEARNABLE[pattern.name];
+    if (!extract) continue;
+    const regex = new RegExp(pattern.regex.source, pattern.regex.flags);
+    for (const match of text.matchAll(regex)) {
+      const raw = extract(match[0]);
+      // Placeholders and markers from an earlier export are not values.
+      if (/^<[^>]*>[,;.]*$/.test(raw) || raw.includes('[REDACTED:')) continue;
+      // Trim quoting and trailing punctuation the label patterns can take in.
+      const value = raw.replace(/^["'`(\[{<]+/, '').replace(/["'`)\]}>,;.]+$/, '');
+      if (isLearnable(value) && !matchedByShape(value))
+        found.push({ pattern: pattern.name, value });
+    }
+  }
+  return found;
+}
+
+/**
+ * Patterns that scrub learned values everywhere, longest first so a value
+ * containing another is replaced whole. The marker names the pattern
+ * that found the value, as at the labelled site.
+ */
+export function learnedRedactionPatterns(learned: LearnedSecret[]): RedactionPattern[] {
+  const byValue = new Map<string, LearnedSecret>();
+  for (const entry of learned) if (!byValue.has(entry.value)) byValue.set(entry.value, entry);
+  return [...byValue.values()]
+    .sort((a, b) => b.value.length - a.value.length)
+    .flatMap((e) => knownValuePatterns(e.pattern, e.value, `[REDACTED:${e.pattern}]`));
+}
+
+/**
  * Parse custom patterns from an ignore-patterns file.
  * Each non-empty, non-comment line is a regex pattern.
  */

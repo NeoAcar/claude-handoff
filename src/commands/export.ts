@@ -39,7 +39,12 @@ import {
 import { truncateTitle } from '../core/title.js';
 import type { SessionMeta, SessionRecord } from '../core/session.js';
 import { identityRedactionPatterns, stripThinkingSignatures } from '../core/sanitizeRecord.js';
-import { deepRedact, parseCustomPatterns, redactText } from '../core/redactor.js';
+import {
+  deepRedact,
+  learnedRedactionPatterns,
+  parseCustomPatterns,
+  redactText,
+} from '../core/redactor.js';
 import { collectEnvSecrets, envRedactionPatterns } from '../core/envSecrets.js';
 import { readGitState } from '../core/git.js';
 import { buildHandoffContext, renderHandoffMarkdown } from '../core/handoffContext.js';
@@ -151,7 +156,7 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
   const metaByFile = new Map<string, SessionMeta>();
   const identityPatterns: RedactionPattern[] = [];
   for (const f of sessionFiles) {
-    const meta = await extractSessionMeta(f);
+    const meta = await extractSessionMeta(f, { learnSecrets: !options.noRedact });
     metaByFile.set(f, meta);
     for (const pattern of identityRedactionPatterns(meta.identity)) {
       if (!identityPatterns.some((p) => p.regex.source === pattern.regex.source)) {
@@ -159,6 +164,12 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
       }
     }
   }
+
+  // Secrets recognised by their label in one place (`API_KEY=…`) are
+  // scrubbed everywhere else too, where the label is missing.
+  const learnedPatterns = learnedRedactionPatterns(
+    [...metaByFile.values()].flatMap((m) => m.learnedSecrets ?? []),
+  );
 
   // Apply filters
   if (options.session) {
@@ -243,7 +254,7 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
     const meta = metaByFile.get(f)!;
     let title = rewriteString(fullSessionTitle(meta) ?? '(untitled)');
     if (!options.noRedact) {
-      title = redactText(title, [...envPatterns, ...identityPatterns]).text;
+      title = redactText(title, [...envPatterns, ...learnedPatterns, ...identityPatterns]).text;
     }
     const sidecars = await collectSessionArtifacts(f);
     const sidecarNote = sidecars.length > 0 ? ` + ${sidecars.length} sidecar(s)` : '';
@@ -395,7 +406,12 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
 
     // Known env values, user patterns from .claude-handoff-ignore, and
     // the account identity learned from the local sessions.
-    const sessionPatterns = [...envPatterns, ...customPatterns, ...identityPatterns];
+    const sessionPatterns = [
+      ...envPatterns,
+      ...customPatterns,
+      ...learnedPatterns,
+      ...identityPatterns,
+    ];
 
     // --- Main transcript ---
     const mainBundlePath = 'main.jsonl';
@@ -599,7 +615,7 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
       sharedDir,
       rewriteString,
       redact: !options.noRedact,
-      customPatterns: [...envPatterns, ...customPatterns, ...identityPatterns],
+      customPatterns: [...envPatterns, ...customPatterns, ...learnedPatterns, ...identityPatterns],
       onHits: (hits) => result.allHits.push(...hits),
     });
     if (memoryBundle) {
