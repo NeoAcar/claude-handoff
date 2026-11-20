@@ -15,6 +15,12 @@ ranges that shipped them; git history has the details.
       Decide after real use shows which one people reach for; the
       alternative is `export` → file, `export --repo` → `.claude-shared/`.
 
+- [ ] **Make `--memory` the default.** Decided to do it (Nov 2026).
+      It was opt-in because memory files often hold personal notes
+      about the user or the team. When it flips: list the memory files
+      that will travel in the export output (and the dry run), add
+      `--no-memory`, and say so in the CHANGELOG as a behaviour change.
+
 ### Known limits, not planned
 
 - Windows is untested — needs a machine to test on.
@@ -34,6 +40,11 @@ ranges that shipped them; git history has the details.
 ---
 
 ## Completed
+
+### 0.3.2 — Claude Code 2.1.329
+
+Account UUID, dashed store key and backticked paths scrubbed; labelled
+secrets scrubbed everywhere. Verified on 2.1.329.
 
 ### 0.3.1 — Handoff context
 
@@ -135,4 +146,4 @@ Informed by Codex analysis of the reference repo at `/tmp/codecli`
   (LLM-maintained; Claude Code rebuilds it). Worktrees share one
   memory store via `findCanonicalGitRoot`. Commit `07d2753`.
 
-**Current test count:** 257 across 22 suites.
+**Current test count:** 270 across 23 suites.

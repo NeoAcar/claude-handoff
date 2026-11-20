@@ -355,6 +355,23 @@ does not need to travel with it.
 `user` records as `tool_result` blocks keyed by `tool_use_id`, with
 `is_error: true` on failure.
 
+### New record types (checked on Claude Code 2.1.329, November 2026)
+
+- `session-owner`: `accountUuid`, `organizationUuid`, `sessionId`. Present
+  in every session; the account UUID is scrubbed on export.
+- `api-request`, `api-request-shape`, `api-request-blob`: request
+  parameters, the shape of the system prompt and tools, and copies of
+  request messages, keyed by hashes. `api-request-shape` carries the
+  system prompt text, including absolute paths.
+- `tools-used`: the list of tool names used.
+- Every session's scratchpad and task directories live under
+  `/tmp/claude-<uid>/<store key>/<sessionId>/`, and those paths appear in
+  the system prompt and tool calls — the store key (the project path with
+  dashes) is rewritten on export.
+
+None of these is needed to resume: export → import → `claude --resume`
+works with them carried as they are (after path rewriting and redaction).
+
 ## Flags / Deviations from SPEC
 
 1. **`sessions-index.json` does not exist.** SPEC Sections 5.1, 5.2, and 8 reference it. The HANDOFF.md generator must parse metadata from JSONL files directly instead.

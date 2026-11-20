@@ -207,9 +207,12 @@ the file without installing it.
   not recognised. Values that are short, numeric,
   or look like ordinary settings (`development`, a port, a path) are
   left alone. `--no-env-scan` turns this off.
+- **A secret named once is scrubbed everywhere.** A value found next to
+  a label (`password=`, `API_KEY=`, `Bearer `) is also removed where it
+  later appears on its own, such as in a `curl` header.
 - **Account identity scrubbing.** Recent Claude Code versions record
-  the signed-in account's email and organization UUID inside the
-  transcript. Export learns both from the session and scrubs them
+  the signed-in account's email, account UUID and organization UUID
+  inside the transcript. Export learns both from the session and scrubs them
   everywhere in the bundle (`[REDACTED:account-email]`, a nil UUID),
   reported as `account-email` / `account-org` in the redaction log.
   Bundles written by 0.2.0 or earlier still contain them; running
@@ -279,7 +282,7 @@ git clone https://github.com/NeoAcar/claude-handoff
 cd claude-handoff
 npm install
 npm run build
-npm test               # vitest, ~255 tests
+npm test               # vitest, ~270 tests
 npm run lint           # prettier --check + tsc --noEmit
 npm link               # optional: make `claude-handoff` available globally
 ```
@@ -295,7 +298,7 @@ living on the original machine.
 claude-handoff covers the other case: the transcript itself moves, so
 a teammate (or you, on another machine) can `/resume` it there with the
 original machine switched off. Last verified end-to-end (export →
-import → `claude --resume`) against Claude Code 2.1.289.
+import → `claude --resume`) against Claude Code 2.1.329.
 `claude-handoff doctor` tells you if your Claude Code is newer than that.
 
 ## Related discussions

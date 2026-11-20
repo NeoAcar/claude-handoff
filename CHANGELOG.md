@@ -4,6 +4,38 @@ All notable changes to `@neoacar/claude-handoff`. The format follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.2]
+
+Verified end-to-end against Claude Code 2.1.329.
+
+### Fixed
+
+- **Account UUID.** Claude Code 2.1.32x writes a `session-owner` record
+  with the signed-in account's UUID in every session; it was exported
+  as is. It is now scrubbed like the email and organization ID.
+- **The project path in dashed form.** Scratchpad and task directories
+  sit under `/tmp/claude-<uid>/-home-alice-app/…`, a form path rewriting
+  didn't recognise, so the username and project path shipped. The key is
+  now rewritten wherever it stands alone (path component, bare value,
+  start of a worktree key) and mapped to the receiver's equivalent.
+- **Paths in backticks.** A path the model wrapped in markdown
+  (`` `/home/alice/app` ``) or followed by `=`, `?`, `!`, `#` or `*` was
+  left unrewritten.
+
+### Added
+
+- **Labelled secrets are scrubbed everywhere.** A value found next to a
+  label — `password=…`, `API_KEY=…`, `Bearer …`, `postgres://user:…@` —
+  is now also removed where it appears without the label, in any
+  exported file, even when the label was in another session or in a
+  subagent transcript. Learned values match only as whole tokens; plain
+  words, paths, URLs, type expressions, short numbers, placeholders and
+  variable references are not learned.
+
+### Changed
+
+- Bundles written before 0.3.2 are rewritten on the next export.
+
 ## [0.3.1]
 
 ### Added

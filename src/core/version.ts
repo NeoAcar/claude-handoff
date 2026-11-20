@@ -14,7 +14,7 @@ export const TOOL_VERSION: string = (require('../../package.json') as { version:
  * round-trip was checked against. The session format is undocumented, so
  * anything newer is unverified rather than known-broken.
  */
-export const LAST_VERIFIED_CLAUDE_CODE = '2.1.289';
+export const LAST_VERIFIED_CLAUDE_CODE = '2.1.329';
 
 /**
  * Bundles written by a version older than this (or by one that didn't
@@ -22,9 +22,10 @@ export const LAST_VERIFIED_CLAUDE_CODE = '2.1.289';
  * the session is unchanged. Raise it whenever export starts removing
  * something it used to let through — 0.2.1 began scrubbing the account
  * email and org UUID; 0.3.0 added `.env` values, more key formats, and
- * stopped recording the sender's absolute project path.
+ * stopped recording the sender's absolute project path; 0.3.2 added the
+ * account UUID, the dashed store key and labelled secrets seen elsewhere.
  */
-export const REFRESH_BUNDLES_BEFORE = '0.3.0';
+export const REFRESH_BUNDLES_BEFORE = '0.3.2';
 
 /** True when `version` is missing or sorts before `baseline` (numeric x.y.z). */
 export function isOlderVersion(version: string | undefined, baseline: string): boolean {
