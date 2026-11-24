@@ -4,7 +4,9 @@
 [![license](https://img.shields.io/npm/l/@neoacar/claude-handoff.svg)](./LICENSE)
 [![node](https://img.shields.io/node/v/@neoacar/claude-handoff.svg)](https://nodejs.org/)
 
-Make Claude Code session context portable between machines via git.
+Move or share Claude Code sessions with another machine or a teammate,
+through git or a single file. Local paths are rewritten, secrets are
+redacted, and `claude --resume` picks the session up on the other side.
 
 Claude Code keeps every conversation in `~/.claude/projects/` on your
 local machine — full transcripts, decisions, tool calls, accumulated
@@ -274,6 +276,58 @@ the file without installing it.
 - **Session forking.** If Alice exports, Neo imports, Neo continues,
   Neo exports — the merge story is "skip or overwrite" right now.
   Proper fork/merge is future work.
+
+## FAQ
+
+### How do I move my Claude Code sessions to a new computer?
+
+If the project sits at exactly the same absolute path on the new
+machine, copying `~/.claude/projects/<key>/` across is enough. If the
+path differs (another user name, another folder, another OS), run
+`claude-handoff export` on the old machine and `claude-handoff import`
+on the new one. The sessions are stored under a key made from the
+project path, and every path inside the transcripts points to the old
+location; the import rewrites both.
+
+### Why is `/resume` empty after I copied `~/.claude` to another machine?
+
+Each project's sessions live in `~/.claude/projects/<key>/`, where
+`<key>` is the project's absolute path with every character other than
+letters, digits and `-` replaced by `-`. `/resume` reads only the folder
+for the directory you start Claude Code in, and it also hides sessions
+whose recorded working directory is somewhere else. Copied to a
+different path, the sessions sit under a key nothing reads.
+`claude-handoff import` files them under the new key and rewrites the
+recorded paths, so they show up.
+
+### How do I share a Claude Code conversation with a teammate?
+
+`claude-handoff export` and pick the session, then commit
+`.claude-shared/` and push. Your teammate pulls and runs
+`claude-handoff import`, then `claude --resume`. To keep it out of git
+history, use `claude-handoff export -o` and send the `.handoff` file
+directly; they run `claude-handoff import <file>`.
+
+### Is it safe to commit a Claude Code session?
+
+Safer than copying the raw files, but not guaranteed safe. The export
+redacts common token formats, values from your `.env` files and
+environment, your account email and IDs, and local paths, and writes a
+local log of every redaction for you to review. A transcript can still
+hold secrets in shapes no pattern recognises, and everything you
+discussed with Claude travels with it. Read `git diff .claude-shared/`
+before committing, and share only with people you would show the
+conversation to.
+
+### Does the receiver get the code changes too?
+
+No. Code travels through git as usual. The bundle's `HANDOFF.md` lists
+the branch and commit the session was on, and the import warns when that
+commit is missing or when the sender had uncommitted edits.
+
+### Does it work with Codex or other agents?
+
+No, only Claude Code.
 
 ## Development
 
