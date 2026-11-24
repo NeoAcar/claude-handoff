@@ -372,6 +372,21 @@ does not need to travel with it.
 None of these is needed to resume: export → import → `claude --resume`
 works with them carried as they are (after path rewriting and redaction).
 
+### Checked again on Claude Code 2.1.331 (November 2026)
+
+- New record types: `derived-from` (the session that spawned this one,
+  e.g. `{"type":"claude_code_session","id":...,"via":"subprocess"}`) and
+  `data-flow-records` (API response ids). Neither holds paths or secrets.
+- `relocated` (`relocatedCwd`) is appended when a session's working
+  directory moves; it is a path field and is rewritten like `cwd`.
+- `/resume` hides a session whose recorded cwd (the last `relocatedCwd`,
+  else the first record's `cwd`) differs from the current folder
+  ("filtered from /resume: recorded cwd is a different directory with the
+  same project slug"). Import rewrites `cwd`, so imported sessions pass.
+- Round-trip (repo route and `-o` file, imported at a different path)
+  passed: the resumed session recalled earlier context and used the new
+  project path.
+
 ## Flags / Deviations from SPEC
 
 1. **`sessions-index.json` does not exist.** SPEC Sections 5.1, 5.2, and 8 reference it. The HANDOFF.md generator must parse metadata from JSONL files directly instead.

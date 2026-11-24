@@ -298,7 +298,7 @@ living on the original machine.
 claude-handoff covers the other case: the transcript itself moves, so
 a teammate (or you, on another machine) can `/resume` it there with the
 original machine switched off. Last verified end-to-end (export →
-import → `claude --resume`) against Claude Code 2.1.329.
+import → `claude --resume`) against Claude Code 2.1.331.
 `claude-handoff doctor` tells you if your Claude Code is newer than that.
 
 ## Related discussions

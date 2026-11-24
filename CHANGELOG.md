@@ -4,6 +4,10 @@ All notable changes to `@neoacar/claude-handoff`. The format follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Verified end-to-end against Claude Code 2.1.331.
+
 ## [0.3.2]
 
 Verified end-to-end against Claude Code 2.1.329.
