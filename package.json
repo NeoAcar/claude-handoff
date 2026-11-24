@@ -1,7 +1,7 @@
 {
   "name": "@neoacar/claude-handoff",
-  "version": "0.3.2",
-  "description": "Make Claude Code session context portable between machines via git",
+  "version": "0.3.3",
+  "description": "Move or share Claude Code sessions with another machine or a teammate: rewrites paths, redacts secrets, works with claude --resume",
   "type": "module",
   "bin": {
     "claude-handoff": "dist/cli.js"
@@ -36,12 +36,22 @@
   "keywords": [
     "claude",
     "claude-code",
+    "anthropic",
     "cli",
     "session",
+    "sessions",
+    "transcript",
+    "resume",
     "handoff",
-    "git",
+    "export",
+    "import",
+    "migrate",
+    "transfer",
+    "share",
     "portable",
-    "context"
+    "context",
+    "redaction",
+    "git"
   ],
   "author": {
     "name": "Emin Acar",

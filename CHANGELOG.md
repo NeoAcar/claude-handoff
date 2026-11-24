@@ -4,9 +4,16 @@ All notable changes to `@neoacar/claude-handoff`. The format follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.3]
 
 Verified end-to-end against Claude Code 2.1.331.
+
+### Changed
+
+- README: a new opening line and an FAQ (moving sessions to a new
+  computer, why `/resume` is empty after copying `~/.claude`, sharing
+  with a teammate, whether committing a session is safe).
+- npm description and keywords now say what the tool does.
 
 ## [0.3.2]
 
