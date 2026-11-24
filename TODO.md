@@ -21,6 +21,15 @@ ranges that shipped them; git history has the details.
       that will travel in the export output (and the dry run), add
       `--no-memory`, and say so in the CHANGELOG as a behaviour change.
 
+- [ ] **Carry `/rewind` history?** `~/.claude/file-history/<sessionId>/`
+      holds the file backups `/rewind` restores; export does not carry it,
+      so on the receiver `/rewind` can roll back the conversation but not
+      the files. Resuming does not need it. Doing it means exporting those
+      backups (they are copies of project files, so they go through
+      redaction), and rewriting `realParentDir` in `file-history-snapshot`
+      records. Reported working in another tool (anthropics/claude-code#31992).
+      Small gain for most handoffs; do it if someone asks.
+
 ### Known limits, not planned
 
 - Windows is untested — needs a machine to test on.
