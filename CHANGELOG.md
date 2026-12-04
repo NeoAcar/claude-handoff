@@ -4,6 +4,22 @@ All notable changes to `@neoacar/claude-handoff`. The format follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.4]
+
+### Fixed
+
+- **Imported sessions could be deleted by Claude Code.** Import set an
+  imported transcript's modification time back to the sender's last
+  edit, to tell later imports and exports that nothing had changed.
+  Claude Code deletes transcripts older than `cleanupPeriodDays`
+  (30 days by default) when it starts, so a session last touched more
+  than a month ago disappeared on the receiver's next launch. Imported
+  files now keep the time they were written; which sender mtime each
+  one stands for is recorded in `~/.claude/claude-handoff/import-state.json`,
+  so re-import and re-export still see an untouched import as in sync.
+  If a session you imported with an earlier version is gone, import it
+  again from the bundle or file.
+
 ## [0.3.3]
 
 Verified end-to-end against Claude Code 2.1.331.
