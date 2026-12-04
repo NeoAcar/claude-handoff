@@ -383,6 +383,11 @@ works with them carried as they are (after path rewriting and redaction).
   else the first record's `cwd`) differs from the current folder
   ("filtered from /resume: recorded cwd is a different directory with the
   same project slug"). Import rewrites `cwd`, so imported sessions pass.
+- Retention: at startup (at most once a day, marker `~/.claude/.last-cleanup`)
+  Claude Code unlinks transcripts whose mtime is older than
+  `cleanupPeriodDays` (default 30). Anything that writes transcripts with
+  an old mtime — a restored backup, or import pinning the sender's mtime
+  before 0.3.4 — loses them on the next sweep.
 - Round-trip (repo route and `-o` file, imported at a different path)
   passed: the resumed session recalled earlier context and used the new
   project path.

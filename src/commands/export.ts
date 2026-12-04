@@ -53,6 +53,7 @@ import { ensureLocalDirIgnored, ensureSharedReadme } from './init.js';
 import { humanAge } from './status.js';
 import type { RedactionHit, RedactionPattern } from '../core/redactor.js';
 import { readManifest, writeManifest, createEmptyManifest } from '../core/manifest.js';
+import { effectiveMtimeMs, readImportState } from '../core/importState.js';
 import type { BundleArtifact, ManifestEntry, MemoryArtifact } from '../core/manifest.js';
 import { isOlderVersion, REFRESH_BUNDLES_BEFORE, TOOL_VERSION } from '../core/version.js';
 
@@ -346,11 +347,15 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
     totalSkipped: 0,
   };
 
+  const importState = await readImportState();
+
   for (const sessionFile of sessionFiles) {
     const meta = metaByFile.get(sessionFile)!;
     const sessionId = meta.sessionId;
     const sourceStat = await stat(sessionFile);
-    const sourceMtimeMs = sourceStat.mtimeMs;
+    // An imported transcript nothing has touched since counts as the
+    // sender's mtime, so re-exporting it is a no-op.
+    const sourceMtimeMs = effectiveMtimeMs(importState, sessionFile, sourceStat.mtimeMs);
     const sourceRecordCount = meta.recordCount;
 
     // Iteration-aware conflict handling. If we've already exported

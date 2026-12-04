@@ -30,6 +30,7 @@ npm run lint:fix      # Auto-fix formatting
   - `manifest.ts` — `.manifest.json` read/write
   - `archive.ts` — single-file tar.gz archives with checksums
   - `version.ts` — tool version and compatibility baselines
+  - `importState.ts` — what import wrote, so untouched imports count as in sync
 - Tests mirror source: `src/core/paths.ts` → `test/core/paths.test.ts`
 - No runtime dependency beyond `commander` and native Node APIs unless justified in PR
 

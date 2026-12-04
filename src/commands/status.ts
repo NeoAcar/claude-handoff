@@ -11,6 +11,7 @@ import {
 } from '../core/store.js';
 import { listSessionFiles, extractSessionMeta, sessionTitle } from '../core/session.js';
 import { readManifest } from '../core/manifest.js';
+import { effectiveMtimeMs, readImportState } from '../core/importState.js';
 
 export interface StatusOptions {
   /** Also show who exported each shared session, when, and what was redacted. */
@@ -36,6 +37,8 @@ export async function statusCommand(
     ? new Date(manifest.lastExportAt).getTime()
     : undefined;
 
+  const importState = await readImportState();
+
   // Local sessions
   const localFiles = await listProjectSessionFiles(projectRoot);
   console.log(`Local sessions (${storeDir}):`);
@@ -47,7 +50,8 @@ export async function statusCommand(
       const title = sessionTitle(meta) ?? '(untitled)';
       const size = humanSize(fileStat.size);
       const age = humanAge(fileStat.mtimeMs);
-      const fresh = lastExportMs !== undefined && fileStat.mtimeMs > lastExportMs ? ' *' : '';
+      const changedMs = effectiveMtimeMs(importState, f, fileStat.mtimeMs);
+      const fresh = lastExportMs !== undefined && changedMs > lastExportMs ? ' *' : '';
       let suffix = '';
       if (meta.stats.malformedLines > 0) {
         suffix = ` [malformed ${meta.stats.malformedLines}: recovered ${meta.stats.recoveredLines}, skipped ${meta.stats.skippedLines}]`;

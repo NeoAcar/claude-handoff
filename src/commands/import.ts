@@ -20,7 +20,7 @@
  * reconstructed correctly.
  */
 
-import { access, mkdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { portableToLocal, deepRewrite } from '../core/paths.js';
@@ -37,6 +37,12 @@ import {
 } from '../core/session.js';
 import type { SessionRecord } from '../core/session.js';
 import { readManifest } from '../core/manifest.js';
+import {
+  effectiveMtimeMs,
+  importStateKey,
+  readImportState,
+  writeImportState,
+} from '../core/importState.js';
 import type { BundleArtifact, ManifestEntry } from '../core/manifest.js';
 
 export interface ImportOptions {
@@ -131,6 +137,8 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
   }
 
   await mkdir(slugDir, { recursive: true });
+  const importState = await readImportState();
+  let importStateChanged = false;
 
   // Conflict policy: skip a session if its main transcript already exists
   // locally, unless --overwrite is set. `--force`-style merge is future work.
@@ -178,7 +186,9 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
         overwritingThisEntry = true;
       } else {
         const localStat = await stat(localMainPath);
-        const localMs = localStat.mtimeMs;
+        // A transcript this tool imported and nothing has touched since
+        // counts as the source mtime it was imported from.
+        const localMs = effectiveMtimeMs(importState, localMainPath, localStat.mtimeMs);
         const bundleMs = entry.sourceMtimeMs;
         if (localMs === bundleMs) {
           console.log(`  Skipping ${sessionId} (in sync with bundle)`);
@@ -243,14 +253,17 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
       if (artifact.kind !== 'transcript') sidecarCount++;
     }
 
-    // Pin the local transcript's mtime back to the source mtime
-    // recorded in the manifest, so a subsequent export sees a stable
-    // "in sync" signal rather than flagging the import itself as a
-    // local change. Sidecars we leave alone — they're not used for
-    // iteration checks.
+    // Remember which source mtime this file stands for, so the next
+    // export or import sees it as in sync rather than as local work.
+    // The file itself keeps the time it was written: setting it back to
+    // the sender's mtime made Claude Code's cleanupPeriodDays sweep
+    // delete sessions last touched more than a month ago.
     if (entry.sourceMtimeMs !== undefined && (await pathExists(localMainPath))) {
-      const mtimeDate = new Date(entry.sourceMtimeMs);
-      await utimes(localMainPath, mtimeDate, mtimeDate);
+      importState[importStateKey(localMainPath)] = {
+        localMtimeMs: (await stat(localMainPath)).mtimeMs,
+        sourceMtimeMs: entry.sourceMtimeMs,
+      };
+      importStateChanged = true;
     }
 
     const title = entry.title ?? '(untitled)';
@@ -270,6 +283,8 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
     importedCount++;
     importedIds.push(sessionId);
   }
+
+  if (importStateChanged) await writeImportState(importState);
 
   console.log(`\nImported ${importedCount} session(s)`);
   if (overwrittenCount > 0) {
