@@ -289,6 +289,13 @@ on the new one. The sessions are stored under a key made from the
 project path, and every path inside the transcripts points to the old
 location; the import rewrites both.
 
+Copy early, and copy files with fresh dates. Claude Code deletes
+transcripts whose modification time is older than `cleanupPeriodDays`
+(30 days by default) when it starts, so an old machine left running can
+delete what you meant to move, and files restored from a backup with
+their original dates can be deleted on the new machine's first launch.
+`claude-handoff import` writes files with the current time.
+
 ### Why is `/resume` empty after I copied `~/.claude` to another machine?
 
 Each project's sessions live in `~/.claude/projects/<key>/`, where
