@@ -23,9 +23,10 @@ export const LAST_VERIFIED_CLAUDE_CODE = '2.1.331';
  * something it used to let through — 0.2.1 began scrubbing the account
  * email and org UUID; 0.3.0 added `.env` values, more key formats, and
  * stopped recording the sender's absolute project path; 0.3.2 added the
- * account UUID, the dashed store key and labelled secrets seen elsewhere.
+ * account UUID, the dashed store key and labelled secrets seen elsewhere;
+ * 0.4.0 added email and public IP addresses.
  */
-export const REFRESH_BUNDLES_BEFORE = '0.3.2';
+export const REFRESH_BUNDLES_BEFORE = '0.4.0';
 
 /** True when `version` is missing or sorts before `baseline` (numeric x.y.z). */
 export function isOlderVersion(version: string | undefined, baseline: string): boolean {

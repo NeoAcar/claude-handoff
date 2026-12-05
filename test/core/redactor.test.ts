@@ -453,3 +453,213 @@ describe('learnedRedactionPatterns', () => {
     );
   });
 });
+
+describe('password label in code (0.4.0)', () => {
+  const kept = [
+    'password: str -> str',
+    'def login(kind: str, password: str | None) -> bool:',
+    'password: Optional[str]',
+    'DB_PASSWORD = os.environ.get("DB_PASSWORD", "")',
+    'SITE_PASSWORD = os.getenv("SITE_PASSWORD") or None',
+    'if password == other:',
+    "password=''",
+  ];
+  for (const input of kept) {
+    it(`leaves ${JSON.stringify(input)} alone`, () => {
+      expect(redactText(input).text).toBe(input);
+    });
+  }
+
+  it('does not take the next line when the value is empty', () => {
+    expect(redactText('DB_PASSWORD=\nDB_PORT=5432').text).toBe('DB_PASSWORD=\nDB_PORT=5432');
+  });
+
+  it('still redacts real values, including ones that start like a type name', () => {
+    expect(redactText('password: strong-Pass9').text).toBe('password: [REDACTED:password]');
+    expect(redactText('password=None1x').text).toBe('password=[REDACTED:password]');
+    expect(redactText('password: required').text).toBe('password: [REDACTED:password]');
+  });
+
+  it('does not learn code as a secret value', () => {
+    expect(learnSecretValues('password = os.environ.get("PW")')).toEqual([]);
+  });
+});
+
+describe('email addresses (0.4.0)', () => {
+  it('redacts any address', () => {
+    expect(redactText('write to neo.acar@itu.edu.tr or x+y@gmail.com.').text).toBe(
+      'write to [REDACTED:email] or [REDACTED:email].',
+    );
+    expect(redactText('User-Agent: App/0.1 (someone@outlook.com)').text).toBe(
+      'User-Agent: App/0.1 ([REDACTED:email])',
+    );
+  });
+
+  const kept = [
+    'git@github.com:NeoAcar/claude-handoff.git',
+    'Co-Authored-By: Claude <noreply@anthropic.com>',
+    'icon logo@2x.png',
+    'npm i react@18.3.1 @types/node',
+    'docs use user@example.com',
+    'a@b',
+    'pkg@latest',
+  ];
+  for (const input of kept) {
+    it(`leaves ${JSON.stringify(input)} alone`, () => {
+      expect(redactText(input).text).toBe(input);
+    });
+  }
+
+  it('keeps the account-email label when both patterns match', () => {
+    const account = literalPattern('account-email', 'neo@itu.edu.tr', '[REDACTED:account-email]');
+    expect(redactText('from neo@itu.edu.tr', [account]).text).toBe('from [REDACTED:account-email]');
+  });
+
+  it('stays fast on a long run of address characters', () => {
+    const started = Date.now();
+    redactText('a'.repeat(200_000) + '@');
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+});
+
+describe('public IPv4 addresses (0.4.0)', () => {
+  it('redacts public addresses, with or without a port', () => {
+    expect(redactText('visitor 46.106.14.22 and 176.88.122.9:443').text).toBe(
+      'visitor [REDACTED:ip] and [REDACTED:ip]:443',
+    );
+  });
+
+  const kept = [
+    'local 192.168.1.10 127.0.0.1 10.0.0.5 172.20.0.1 169.254.1.1 100.64.0.1',
+    'listen on 0.0.0.0:8000',
+    'dns 1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4 9.9.9.9',
+    'docs 192.0.2.4 198.51.100.7 203.0.113.9',
+    'multicast 224.0.0.251',
+    'Linux 6.6.87.2-microsoft-standard-WSL2',
+    'Chrome 131.0.6778.85',
+    'v1.2.3.4 and 1.2.3.4.5',
+    'Claude Code 2.1.331',
+    '999.1.1.1',
+  ];
+  for (const input of kept) {
+    it(`leaves ${JSON.stringify(input)} alone`, () => {
+      expect(redactText(input).text).toBe(input);
+    });
+  }
+});
+
+describe('email pattern inside URLs', () => {
+  it('leaves URL user info to the credential patterns', () => {
+    expect(redactText('https://bob@host.example.net/x').text).toBe(
+      'https://bob@host.example.net/x',
+    );
+    expect(redactText('mailto:neo@gmail.com').text).toBe('mailto:[REDACTED:email]');
+  });
+});
+
+describe('false alarms seen in a real 40k-record session (0.4.0)', () => {
+  const kept = [
+    '+@pytest.fixture(autouse=True)',
+    '+@pytest.mark.parametrize("item", [',
+    'y = x@self.weight',
+    'Mozilla/5.0 (X11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'password = Config.OPS_PASSWORD',
+    'password = settings.ops_password',
+    'run deploy@v2.sh',
+  ];
+  for (const input of kept) {
+    it(`leaves ${JSON.stringify(input)} alone`, () => {
+      expect(redactText(input).text).toBe(input);
+    });
+  }
+
+  it('still redacts addresses on country and generic domains', () => {
+    expect(redactText('a.b@itu.edu.tr c@firma.com.tr d@x.io e@y.ai f@z.pl').text).toBe(
+      '[REDACTED:email] [REDACTED:email] [REDACTED:email] [REDACTED:email] [REDACTED:email]',
+    );
+  });
+
+  it('still redacts an IP after a URL scheme', () => {
+    expect(redactText('http://46.106.14.22/admin').text).toBe('http://[REDACTED:ip]/admin');
+  });
+});
+
+describe('0.4.0 audit: code skips must not hide real values', () => {
+  const redacted = [
+    'password=hunter2.prod',
+    'password: abc.def1234',
+    'password=correct.horse.battery.staple',
+    'PASSWORD=Foo.Bar,rest',
+    'password=(Zx9!kqLm2)',
+    'password=Secret(abc',
+    'password=getPw(1)',
+    'password=str,Xy12',
+    'password=Any,Zq8',
+    'password=any|4kq',
+    'password=int;7x',
+    'password=str:Xx9',
+    'password=Optional[7q]x',
+    'password=number=2',
+    'password=""hunter2',
+    "password=''abc",
+    '"password": "hunter2xyz"',
+  ];
+  for (const input of redacted) {
+    it(`redacts ${JSON.stringify(input)}`, () => {
+      expect(redactText(input).text).toContain('[REDACTED:password]');
+    });
+  }
+
+  it('takes an indented YAML value on the next line', () => {
+    expect(redactText('password:\n  hunter2abc').text).toBe('password:\n  [REDACTED:password]');
+  });
+
+  it('takes the next line only for a YAML key, not after Python code', () => {
+    expect(redactText('db:\n  DB_PASSWORD:\n    hunter2abc').text).toBe(
+      'db:\n  DB_PASSWORD:\n    [REDACTED:password]',
+    );
+    const python = 'if not password:\n    return 404, "not found"';
+    expect(redactText(python).text).toBe(python);
+  });
+
+  const kept = [
+    'def f(kind: str, password: str, x: int) -> None:',
+    'def f(password: str) -> None:',
+    'def f(password: Optional[str] = None):',
+    'password: str | None = None',
+    'password = os.environ["DB_PASSWORD"]',
+    'const password = process.env.DB_PASSWORD;',
+    'password = self.password',
+  ];
+  for (const input of kept) {
+    it(`leaves ${JSON.stringify(input)} alone`, () => {
+      expect(redactText(input).text).toBe(input);
+    });
+  }
+});
+
+describe('0.4.0 audit: email and IP gaps', () => {
+  it('redacts an IP followed by a sentence period or in a URL path', () => {
+    expect(redactText('Server is at 52.1.2.3.').text).toBe('Server is at [REDACTED:ip].');
+    expect(redactText('GET /ip/52.1.2.3').text).toBe('GET /ip/[REDACTED:ip]');
+    expect(redactText('https://api.x.com/lookup/52.1.2.3').text).toBe(
+      'https://api.x.com/lookup/[REDACTED:ip]',
+    );
+  });
+
+  it('still leaves browser versions alone', () => {
+    const ua = 'AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36 Version/17.1.2.3';
+    expect(redactText(ua).text).toBe(ua);
+  });
+
+  it('redacts an email in a URL query or fragment', () => {
+    expect(redactText('https://api.x.com?email=bob@gmail.com').text).toBe(
+      'https://api.x.com?email=[REDACTED:email]',
+    );
+    expect(redactText('https://x.com#bob@gmail.com').text).toBe('https://x.com#[REDACTED:email]');
+  });
+
+  it('redacts punycode domains', () => {
+    expect(redactText('a@b.xn--p1ai').text).toBe('[REDACTED:email]');
+  });
+});

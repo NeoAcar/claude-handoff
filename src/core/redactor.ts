@@ -13,6 +13,46 @@ export interface RedactionPattern {
   replacement: string;
 }
 
+/**
+ * `password` / `passwd` / `pwd`, optionally quoted as a JSON or YAML key,
+ * then `=` or `:`. The value sits on the label's line — an empty
+ * `DB_PASSWORD=` must not take the next line with it. The one exception
+ * is a YAML key alone at the start of a line (`password:` followed by an
+ * indented value); `if password:` in Python is not one.
+ */
+const PASSWORD_LABEL =
+  '(?:(?<=(?:password|passwd|pwd)["\']?[ \\t]{0,10}[=:][ \\t]{0,10})' +
+  '|(?<=(?:^|\\n)[ \\t]{0,20}["\']?[\\w-]{0,40}(?:password|passwd|pwd)["\']?[ \\t]{0,10}:[ \\t]{0,10}\\r?\\n[ \\t]{1,20}))';
+
+/**
+ * Right-hand sides that are code naming a password, not a password: a
+ * type annotation, a call that reads one, a reference through a
+ * config-like object, a comparison, an empty string. Each must be the
+ * whole token, so `password=str,Xy12` or `password=""hunter2` are still
+ * redacted.
+ */
+const PASSWORD_CODE = [
+  '=',
+  '(?:str|string|String|bytes|int|bool|boolean|None|null|undefined|Any|any|SecretStr|number|object)' +
+    '(?=(?:,|\\]+|\\)+:?)?(?:\\s|$|["\']))',
+  'Optional\\[[\\w\\[\\], .|]*\\](?=(?:,|\\]+|\\)+:?)?(?:\\s|$))',
+  '(?:os\\.environ\\.get|os\\.getenv|getenv|os\\.environ|environ\\.get|getpass(?:\\.getpass)?|input|env|config|secrets\\.get|settings\\.get|getattr)[(\\[]',
+  '(?:self|this|cls|os|env|config|settings|args|kwargs|opts|options|request|req|process|ctx|params|form|data|cfg|conf|secrets|creds|credentials)' +
+    '\\.[A-Za-z_][\\w.]*(?=[\\s,;)\\]]|$)',
+  '(?:""|\'\')(?=[\\s,;)\\]}]|$)',
+].join('|');
+
+const PASSWORD_REGEX = new RegExp(`${PASSWORD_LABEL}(?!${PASSWORD_CODE})\\S+`, 'gi');
+
+/**
+ * Top-level domains an email address may end in: every two-letter country
+ * code except those that double as file extensions or code (`.py`, `.sh`,
+ * `.md`, `.rs`, …), plus the common generic ones.
+ */
+const EMAIL_TLDS =
+  '(?!(?:py|sh|md|rs|so|ts|js|cs|cc|go|rb|hs|ml|pm|db|gz|bz|xz|mk)(?![A-Za-z0-9-]))[a-z]{2}' +
+  '|com|net|org|edu|gov|mil|int|info|biz|name|pro|mobi|app|dev|tech|cloud|online|site|xyz|email|mail|live|life|world|today|space|store|shop|blog|news|media|digital|agency|studio|design|systems|solutions|services|software|network|group|company|global|team|work|club|art|page|one|fun|host|run|codes|tools|ltd|inc|llc|consulting|finance|capital|fund|bank|money|law|legal|health|care|school|academy|university|education|science|engineering|institute|museum|aero|coop|jobs|travel|tel|asia|cat|post|gmbh|ngo';
+
 const DEFAULT_PATTERNS: RedactionPattern[] = [
   {
     name: 'aws-key',
@@ -70,7 +110,7 @@ const DEFAULT_PATTERNS: RedactionPattern[] = [
   },
   {
     name: 'password',
-    regex: /(?<=(?:password|passwd|pwd)\s{0,10}[:=]\s{0,10})\S+/gi,
+    regex: PASSWORD_REGEX,
     replacement: '[REDACTED:password]',
   },
   {
@@ -100,6 +140,37 @@ const DEFAULT_PATTERNS: RedactionPattern[] = [
     // password, so the reader still sees which service and user it was.
     regex: /(?<=\b[a-z][a-z0-9+.-]{1,20}:\/\/[^:/?#@\s]{1,100}:)[^@/?#\s]+(?=@)/gi,
     replacement: '[REDACTED:credentials]',
+  },
+  {
+    name: 'email',
+    // Any email address. Left alone: the user part of a URL
+    // (`postgres://admin:pw@db` — url-password handles that), git remotes
+    // (`git@github.com:…`), no-reply senders and reserved example domains.
+    // The address must start with a letter or digit and end in a real
+    // top-level domain — a country code or a common generic one — so
+    // decorators in a diff (`+@pytest.fixture`), `x@self.weight` and
+    // `logo@2x.png` are not addresses.
+    regex: new RegExp(
+      '(?<![A-Za-z0-9._%+-])(?<!:\\/\\/[^\\s/@?#=&]{0,100})' +
+        '(?!git@|no-?reply@|[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\\.)*' +
+        '(?:example\\.(?:com|org|net)|users\\.noreply\\.github\\.com)(?![A-Za-z0-9.-]))' +
+        '[A-Za-z0-9][A-Za-z0-9._%+-]*@(?:[A-Za-z0-9-]+\\.)+' +
+        `(?:${EMAIL_TLDS}|xn--[a-z0-9-]+)(?![A-Za-z0-9-])`,
+      'gi',
+    ),
+    replacement: '[REDACTED:email]',
+  },
+  {
+    name: 'ip',
+    // Public IPv4 addresses (visitor and server addresses). Private,
+    // loopback, link-local, carrier-NAT, documentation and multicast
+    // ranges stay, as do well-known public resolvers, and dotted
+    // numbers that are versions: glued to a suffix (`6.6.87.2-microsoft`)
+    // or after a browser product token (`Chrome/120.0.0.0`). A sentence
+    // period after an address is fine.
+    regex:
+      /(?<![\w.])(?<!(?:Chrome|Chromium|CriOS|Safari|Firefox|FxiOS|Edg|Edge|EdgA|OPR|Version|AppleWebKit|Gecko|Mobile|SamsungBrowser|YaBrowser)\/)(?!(?:0|10|127)\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|(?:22[4-9]|2[3-5]\d)\.|(?:1\.1\.1\.1|1\.0\.0\.1|8\.8\.8\.8|8\.8\.4\.4|9\.9\.9\.9)(?![\w.]))(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?!\.?[\w-])/g,
+    replacement: '[REDACTED:ip]',
   },
   {
     name: 'private-key',
