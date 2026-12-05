@@ -138,7 +138,7 @@ describe('picking interactively', () => {
 
     expect(await exportCommand(project, { ...base, pick: pickSecond })).toBe(1);
     expect(seen[0]).toHaveLength(2);
-    expect(seen[0].every((l) => /\(\d+ records, .+ ago\)$/.test(l))).toBe(true);
+    expect(seen[0].every((l) => /\([0-9a-z-]{8}, \d+ records, .+ ago\)$/.test(l))).toBe(true);
     const manifest = JSON.parse(
       await readFile(join(project, '.claude-shared', '.manifest.json'), 'utf-8'),
     );

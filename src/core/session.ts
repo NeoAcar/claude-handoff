@@ -52,6 +52,26 @@ export interface SessionMeta {
   learnedSecrets?: LearnedSecret[];
   /** What the session did, from its tool calls (see `activity.ts`). */
   activity: SessionActivity;
+  /**
+   * The session opens with Claude Code's summary of an earlier one: it
+   * picked up after that conversation ran out of context.
+   */
+  continuesEarlier: boolean;
+}
+
+const CONTINUATION_OPENING = 'This session is being continued from a previous conversation';
+
+/** Does this user record open with the summary Claude Code writes when a session continues another? */
+export function isContinuationOpening(record: SessionRecord): boolean {
+  if (record.type !== 'user') return false;
+  const content = (record as { message?: { content?: unknown } }).message?.content;
+  if (typeof content === 'string') return content.startsWith(CONTINUATION_OPENING);
+  if (!Array.isArray(content)) return false;
+  const first = content.find(
+    (b): b is { type: 'text'; text: string } =>
+      typeof b === 'object' && b !== null && b.type === 'text' && typeof b.text === 'string',
+  );
+  return first !== undefined && first.text.startsWith(CONTINUATION_OPENING);
 }
 
 type TitleFields = Pick<SessionMeta, 'customTitle' | 'aiTitle' | 'firstPrompt' | 'lastPrompt'>;
@@ -227,6 +247,8 @@ export async function extractSessionMeta(
   let firstTimestamp: string | undefined;
   let lastTimestamp: string | undefined;
   let recordCount = 0;
+  let firstUserSeen = false;
+  let continuesEarlier = false;
 
   const stats = await streamRecords(filePath, (record) => {
     recordCount++;
@@ -254,6 +276,11 @@ export async function extractSessionMeta(
 
     if (record.type === 'ai-title') {
       aiTitle = (record as Record<string, unknown>).aiTitle as string | undefined;
+    }
+
+    if (!firstUserSeen && record.type === 'user' && record.isSidechain !== true) {
+      firstUserSeen = true;
+      continuesEarlier = isContinuationOpening(record);
     }
 
     if (!firstPrompt && record.type === 'user') {
@@ -290,6 +317,7 @@ export async function extractSessionMeta(
     claudeCodeVersion,
     identity: { emails: [...emails], orgUuids: [...orgUuids], accountUuids: [...accountUuids] },
     activity: activity.result(),
+    continuesEarlier,
     ...(options.learnSecrets ? { learnedSecrets } : {}),
   };
 }
@@ -330,12 +358,33 @@ export async function writeRecords(
   filePath: string,
   records: AsyncIterable<SessionRecord> | Iterable<SessionRecord>,
 ): Promise<number> {
+  return (await writeRecordsMeasured(filePath, records)).count;
+}
+
+/** Claude Code's marker at the start of what a compaction kept. */
+export function isCompactBoundary(record: SessionRecord): boolean {
+  return record.type === 'system' && record.subtype === 'compact_boundary';
+}
+
+/**
+ * Write records and measure them: `bytes` is the file size, `resumeBytes`
+ * the bytes from the last compact boundary to the end — the part
+ * `claude --resume` loads (all of it when the session was never compacted).
+ */
+async function writeRecordsMeasured(
+  filePath: string,
+  records: AsyncIterable<SessionRecord> | Iterable<SessionRecord>,
+): Promise<{ count: number; bytes: number; resumeBytes: number }> {
   const ws = createWriteStream(filePath, { encoding: 'utf-8' });
   let count = 0;
+  let bytes = 0;
+  let boundaryAt = 0;
 
   try {
     for await (const record of records) {
       const line = JSON.stringify(record) + '\n';
+      if (isCompactBoundary(record)) boundaryAt = bytes;
+      bytes += Buffer.byteLength(line);
       const canContinue = ws.write(line);
       if (!canContinue) {
         await new Promise<void>((resolve) => ws.once('drain', resolve));
@@ -351,7 +400,7 @@ export async function writeRecords(
     });
   }
 
-  return count;
+  return { count, bytes, resumeBytes: bytes - boundaryAt };
 }
 
 /**
@@ -362,7 +411,7 @@ export async function transformSession(
   inputPath: string,
   outputPath: string,
   transform: (record: SessionRecord) => SessionRecord | null | undefined,
-): Promise<{ count: number; stats: StreamStats }> {
+): Promise<{ count: number; stats: StreamStats; bytes: number; resumeBytes: number }> {
   const stats = emptyStats();
 
   async function* generateTransformed(): AsyncGenerator<SessionRecord> {
@@ -402,8 +451,11 @@ export async function transformSession(
     }
   }
 
-  const count = await writeRecords(outputPath, generateTransformed());
-  return { count, stats };
+  const { count, bytes, resumeBytes } = await writeRecordsMeasured(
+    outputPath,
+    generateTransformed(),
+  );
+  return { count, stats, bytes, resumeBytes };
 }
 
 // --- Session discovery ---

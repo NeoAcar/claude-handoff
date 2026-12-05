@@ -35,7 +35,7 @@ program
     '-o, --archive [file]',
     'Write one file to send directly, instead of .claude-shared/ (named after the session if no name is given)',
   )
-  .option('--memory', "Also export the project's auto-memory files", false)
+  .option('--no-memory', "Leave the project's auto-memory files out")
   .option('--dry-run', 'Show what would be exported, write nothing', false)
   .addOption(new Option('--session <id|title>').hideHelp())
   .addOption(new Option('--since <date>').hideHelp())

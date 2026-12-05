@@ -43,6 +43,11 @@ export interface BundleArtifact {
   redactionHits?: number;
   /** Size of the exported artifact on disk. */
   bytes?: number;
+  /**
+   * Transcript only: bytes from the last compact boundary to the end, the
+   * part `claude --resume` loads. Absent in bundles before 0.4.0.
+   */
+  resumeBytes?: number;
 }
 
 export interface ManifestEntry {

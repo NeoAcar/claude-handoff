@@ -75,8 +75,10 @@ export interface ExportOptions {
   keepSignatures?: boolean;
   /**
    * Export the project's auto-memory (`~/.claude/projects/<key>/memory/`)
-   * alongside sessions. Off by default — memory files often contain
-   * personal observations the user hasn't explicitly decided to share.
+   * alongside sessions. On by default since 0.4.0: what Claude learned
+   * about the project is part of the context a handoff should carry.
+   * Memory files can hold personal notes, so export lists every file it
+   * sends, and `--no-memory` leaves them out.
    */
   includeMemory?: boolean;
   /**
@@ -139,6 +141,7 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
   const staged = options.sharedDir !== undefined;
   const sessionsDir = path.join(sharedDir, 'sessions');
   const localDir = path.join(projectRoot, '.claude-handoff');
+  const includeMemory = options.includeMemory ?? true;
 
   // Find session files
   let sessionFiles = await listProjectSessionFiles(projectRoot);
@@ -268,15 +271,24 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
     }
     const sidecars = await collectSessionArtifacts(f);
     const sidecarNote = sidecars.length > 0 ? ` + ${sidecars.length} sidecar(s)` : '';
-    return { title: truncateTitle(title), detail: `${meta.recordCount} records${sidecarNote}` };
+    // Sessions that continue one another after a compaction share a title;
+    // the age, the ID and this note tell them apart.
+    const continued = meta.continuesEarlier ? ', continues an earlier session' : '';
+    const age = humanAge((await stat(f)).mtimeMs);
+    return {
+      title: truncateTitle(title),
+      detail: `${meta.recordCount} records${sidecarNote}, ${age}${continued}`,
+    };
   };
+
+  const meta8 = (f: string): string => metaByFile.get(f)!.sessionId.slice(0, 8);
 
   // Nothing chosen, on a terminal: let the user pick, like `claude --resume`.
   if (nothingChosen && !options.dryRun && options.pick) {
     const labels: string[] = [];
     for (const f of sessionFiles) {
       const { title, detail } = await describe(f);
-      labels.push(`${title}  (${detail}, ${humanAge((await stat(f)).mtimeMs)})`);
+      labels.push(`${title}  (${meta8(f)}, ${detail})`);
     }
     const chosen = await options.pick(labels);
     if (chosen === null || chosen.length === 0) {
@@ -294,6 +306,15 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
     for (const f of sessionFiles) {
       const { title, detail } = await describe(f);
       console.log(`  ${path.basename(f)} — ${title} (${detail})`);
+    }
+    if (!nothingChosen && includeMemory) {
+      const memoryFiles = await listMemoryFiles(projectRoot);
+      if (memoryFiles.length > 0) {
+        console.log(
+          `\nMemory files that go with them (--no-memory to leave them out):\n` +
+            memoryFiles.map((m) => `  ${m.relativePath}`).join('\n'),
+        );
+      }
     }
     if (envNote) console.log(`\n${envNote}`);
     if (nothingChosen) {
@@ -450,6 +471,7 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
       recordCount: mainTransform.count,
       redactionHits: sessionHits.length - mainRedactionHitsBefore,
       bytes: mainSize,
+      resumeBytes: mainTransform.resumeBytes,
     });
     result.totalMalformed += mainTransform.stats.malformedLines;
     result.totalRecovered += mainTransform.stats.recoveredLines;
@@ -622,8 +644,8 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
     }
   }
 
-  // --- Project memory (opt-in via --memory) ---
-  if (options.includeMemory) {
+  // --- Project memory (on unless --no-memory) ---
+  if (includeMemory) {
     const memoryBundle = await exportMemory({
       projectRoot,
       sharedDir,
@@ -636,11 +658,12 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
       manifest.memory = memoryBundle;
       result.totalRedactionHits = result.allHits.length;
       const redactedCount = memoryBundle.files.reduce((n, f) => n + (f.redactionHits ?? 0), 0);
+      // Memory can hold personal notes: name every file that leaves.
       console.log(
-        `  Exported ${memoryBundle.files.length} memory file(s) (${redactedCount} redaction marker(s))`,
+        `  Exported ${memoryBundle.files.length} memory file(s) (${redactedCount} redaction marker(s)), ` +
+          'leave them out with --no-memory:',
       );
-    } else {
-      console.log('  No memory directory found for this project — nothing to export.');
+      for (const file of memoryBundle.files) console.log(`    ${file.bundlePath}`);
     }
   }
 

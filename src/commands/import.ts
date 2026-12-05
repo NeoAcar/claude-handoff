@@ -278,6 +278,7 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
         ? await hasCommit(projectRoot, entry.context.commit)
         : undefined,
       transcriptBytes: transcript?.bytes,
+      resumeBytes: transcript?.resumeBytes,
     });
     for (const warning of warnings) console.log(`    ! ${warning}`);
     importedCount++;

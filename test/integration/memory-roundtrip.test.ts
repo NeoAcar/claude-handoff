@@ -90,7 +90,7 @@ async function seedAlice(): Promise<{ home: string; project: string; gitRoot: st
 }
 
 describe('memory round-trip', () => {
-  it('exports memory with --memory and imports into the recipient git-root-keyed dir', async () => {
+  it('exports memory and imports into the recipient git-root-keyed dir', async () => {
     const alice = await seedAlice();
     process.env.HOME = alice.home;
 
@@ -178,7 +178,7 @@ describe('memory round-trip', () => {
     expect(memoryIndexOnNeo).toBe(false);
   });
 
-  it('omits the memory section when --memory is not set', async () => {
+  it('omits the memory section with --no-memory', async () => {
     const alice = await seedAlice();
     process.env.HOME = alice.home;
 
@@ -196,5 +196,50 @@ describe('memory round-trip', () => {
       .then(() => true)
       .catch(() => false);
     expect(memBundleExists).toBe(false);
+  });
+
+  it('exports memory by default and names every file it sends', async () => {
+    const alice = await seedAlice();
+    process.env.HOME = alice.home;
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...a: unknown[]) => {
+      logs.push(a.join(' '));
+    };
+    try {
+      await exportCommand(alice.project, { dryRun: false, noRedact: true, iKnowWhatImDoing: true });
+    } finally {
+      console.log = originalLog;
+    }
+    const manifest = await readManifest(join(alice.project, '.claude-shared'));
+    expect(manifest!.memory!.files).toHaveLength(2);
+    expect(logs.some((l) => l.includes('--no-memory'))).toBe(true);
+    expect(logs.some((l) => l.trim() === 'project_conventions.md')).toBe(true);
+    expect(logs.some((l) => l.trim() === 'logs/2026/details.md')).toBe(true);
+  });
+
+  it('lists the memory files in a dry run without writing them', async () => {
+    const alice = await seedAlice();
+    process.env.HOME = alice.home;
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...a: unknown[]) => {
+      logs.push(a.join(' '));
+    };
+    try {
+      await exportCommand(alice.project, {
+        dryRun: true,
+        all: true,
+        noRedact: true,
+        iKnowWhatImDoing: true,
+      });
+    } finally {
+      console.log = originalLog;
+    }
+    expect(logs.some((l) => l.includes('project_conventions.md'))).toBe(true);
+    const shared = await access(join(alice.project, '.claude-shared'))
+      .then(() => true)
+      .catch(() => false);
+    expect(shared).toBe(false);
   });
 });

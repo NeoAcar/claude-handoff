@@ -90,6 +90,27 @@ describe('receiverWarnings', () => {
     expect(warnings[2]).toContain('/compact');
   });
 
+  it('measures a compacted transcript by what resuming loads', () => {
+    const big = LARGE_TRANSCRIPT_BYTES * 40;
+    const tail = LARGE_TRANSCRIPT_BYTES * 2;
+    const [warning] = receiverWarnings({
+      context: undefined,
+      receiverHasCommit: undefined,
+      transcriptBytes: big,
+      resumeBytes: tail,
+    });
+    expect(warning).toContain('since its last compaction');
+    expect(warning).toContain(`${(tail / (1024 * 1024)).toFixed(1)} MB`);
+    expect(
+      receiverWarnings({
+        context: undefined,
+        receiverHasCommit: undefined,
+        transcriptBytes: big,
+        resumeBytes: 1000,
+      }),
+    ).toEqual([]);
+  });
+
   it('stays quiet when the receiver has the commit and nothing was left uncommitted', () => {
     const clean = buildHandoffContext(activity, { ...git, dirty: [] }, (t) => t);
     expect(

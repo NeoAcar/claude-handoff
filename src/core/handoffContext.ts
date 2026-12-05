@@ -127,7 +127,7 @@ function quote(text: string): string {
   return `“${oneLine(text)}”`;
 }
 
-/** Transcripts above this size get a note that resuming re-reads all of it. */
+/** A resume that loads more than this gets a note about the token cost. */
 export const LARGE_TRANSCRIPT_BYTES = 1.5 * 1024 * 1024;
 
 /**
@@ -140,8 +140,11 @@ export function receiverWarnings(args: {
   context: HandoffContext | undefined;
   receiverHasCommit: boolean | undefined;
   transcriptBytes: number | undefined;
+  /** What resuming loads: the part after the last compaction. Bundles before 0.4.0 lack it. */
+  resumeBytes?: number;
 }): string[] {
   const { context, receiverHasCommit, transcriptBytes } = args;
+  const resumeBytes = args.resumeBytes ?? transcriptBytes;
   const warnings: string[] = [];
   if (context?.commit && receiverHasCommit === false) {
     warnings.push(
@@ -159,12 +162,18 @@ export function receiverWarnings(args: {
         'or tell Claude when you resume.',
     );
   }
-  if (transcriptBytes !== undefined && transcriptBytes > LARGE_TRANSCRIPT_BYTES) {
-    const mb = (transcriptBytes / (1024 * 1024)).toFixed(1);
-    warnings.push(
-      `The transcript is ${mb} MB. Resuming it re-reads the whole conversation, which costs ` +
-        'tokens; if you only need where it ended, run /compact after resuming.',
-    );
+  if (
+    transcriptBytes !== undefined &&
+    resumeBytes !== undefined &&
+    resumeBytes > LARGE_TRANSCRIPT_BYTES
+  ) {
+    const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1);
+    const loads =
+      resumeBytes < transcriptBytes
+        ? `The transcript is ${mb(transcriptBytes)} MB; resuming loads the ${mb(resumeBytes)} MB ` +
+          'since its last compaction, which costs tokens.'
+        : `The transcript is ${mb(transcriptBytes)} MB. Resuming loads all of it, which costs tokens.`;
+    warnings.push(`${loads} If you only need where it ended, run /compact after resuming.`);
   }
   return warnings;
 }

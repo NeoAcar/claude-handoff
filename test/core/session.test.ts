@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { join } from 'node:path';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import {
   streamRecords,
@@ -8,6 +8,8 @@ import {
   extractSessionMeta,
   writeRecords,
   transformSession,
+  isCompactBoundary,
+  isContinuationOpening,
   listSessionFiles,
   matchesSessionSelector,
 } from '../../src/core/session.js';
@@ -238,5 +240,54 @@ describe('matchesSessionSelector', () => {
 
   it('does not match an untitled session by title', () => {
     expect(matchesSessionSelector('anything', id, undefined)).toBe(false);
+  });
+});
+
+describe('transformSession size measures', () => {
+  it('reports the whole file as resume bytes when never compacted', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-measure-'));
+    const out = join(dir, 'out.jsonl');
+    const { bytes, resumeBytes } = await transformSession(sampleSession, out, (r) => r);
+    expect(bytes).toBe((await stat(out)).size);
+    expect(resumeBytes).toBe(bytes);
+  });
+
+  it('counts resume bytes from the last compact boundary', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-measure-'));
+    const input = join(dir, 'in.jsonl');
+    const before = { type: 'user', message: { content: 'x'.repeat(500) } };
+    const boundary = { type: 'system', subtype: 'compact_boundary', content: 'compacted' };
+    const after = { type: 'user', message: { content: 'tail' } };
+    const lines = [before, boundary, before, boundary, after].map((r) => JSON.stringify(r) + '\n');
+    await writeFile(input, lines.join(''), 'utf-8');
+    const { bytes, resumeBytes } = await transformSession(input, join(dir, 'out.jsonl'), (r) => r);
+    expect(bytes).toBe(lines.join('').length);
+    expect(resumeBytes).toBe(lines[3].length + lines[4].length);
+  });
+
+  it('recognises only system compact_boundary records', () => {
+    expect(isCompactBoundary({ type: 'system', subtype: 'compact_boundary' })).toBe(true);
+    expect(isCompactBoundary({ type: 'user', subtype: 'compact_boundary' })).toBe(false);
+    expect(isCompactBoundary({ type: 'system', subtype: 'informational' })).toBe(false);
+  });
+});
+
+describe('isContinuationOpening', () => {
+  const opening =
+    'This session is being continued from a previous conversation that ran out of context. Summary: …';
+  it('recognises the summary that opens a continued session', () => {
+    expect(isContinuationOpening({ type: 'user', message: { content: opening } })).toBe(true);
+    expect(
+      isContinuationOpening({
+        type: 'user',
+        message: { content: [{ type: 'text', text: opening }] },
+      }),
+    ).toBe(true);
+  });
+  it('ignores ordinary prompts and other record types', () => {
+    expect(isContinuationOpening({ type: 'user', message: { content: 'fix the bug' } })).toBe(
+      false,
+    );
+    expect(isContinuationOpening({ type: 'assistant', message: { content: opening } })).toBe(false);
   });
 });
