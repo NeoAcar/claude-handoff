@@ -15,12 +15,6 @@ ranges that shipped them; git history has the details.
       Decide after real use shows which one people reach for; the
       alternative is `export` → file, `export --repo` → `.claude-shared/`.
 
-- [ ] **Make `--memory` the default.** Decided to do it (Nov 2026).
-      It was opt-in because memory files often hold personal notes
-      about the user or the team. When it flips: list the memory files
-      that will travel in the export output (and the dry run), add
-      `--no-memory`, and say so in the CHANGELOG as a behaviour change.
-
 - [ ] **Carry `/rewind` history?** `~/.claude/file-history/<sessionId>/`
       holds the file backups `/rewind` restores; export does not carry it,
       so on the receiver `/rewind` can roll back the conversation but not
@@ -32,6 +26,8 @@ ranges that shipped them; git history has the details.
 
 ### Known limits, not planned
 
+- Windows-style paths in a transcript (`\\wsl$\Ubuntu\home\…`,
+  `C:\Users\…`) are not rewritten; only POSIX paths are.
 - Windows is untested — needs a machine to test on.
 - Very long project paths: Claude Code may hash them instead of
   turning them into a folder name. Store lookup falls back to reading

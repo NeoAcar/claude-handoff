@@ -99,8 +99,8 @@ Every session is exported as a bundle directory:
   tool-results/*          # large tool outputs the transcript points at by path
 ```
 
-Plus optional project-level auto-memory (`--memory` flag) under
-`.claude-shared/memory/`. And a `.manifest.json` tying it all together.
+Plus the project's auto-memory files under `.claude-shared/memory/`
+(`--no-memory` leaves them out). And a `.manifest.json` tying it all together.
 
 On import, the layout is reconstructed exactly as Claude Code expects
 it, with every absolute path rewritten from the sender's filesystem
@@ -134,9 +134,18 @@ terminal (a script, or Claude Code running the command), a bare
 `export` prints the list and writes nothing.
 
 Add `-o` to write one `.handoff` file instead of `.claude-shared/` — it
-is named after the session, or `-o <name>` names it yourself. Add
-`--memory` to include the project's auto-memory files (`MEMORY.md`
-excluded; Claude Code regenerates it), and `--dry-run` to preview.
+is named after the session, or `-o <name>` names it yourself.
+`--dry-run` previews.
+
+The project's auto-memory files go along by default (`MEMORY.md`
+excluded; Claude Code regenerates it). Memory can hold personal notes,
+so export names every memory file it sends; `--no-memory` leaves them
+out.
+
+The list shows each session's ID, size and when it was last used. A
+long conversation that ran out of context continues in a new session
+with the same title; those are marked "continues an earlier session".
+The newest one is enough to pick up where it ended.
 
 ### Import
 
@@ -190,12 +199,17 @@ the file without installing it.
 - **Claude store keys.** Memory files and in-transcript references to
   `~/.claude/projects/<key>/...` go through a `{{CLAUDE_STORE}}`
   placeholder so they land at the receiver's key, not the sender's.
-- **Secret redaction.** 15 built-in patterns (AWS, GitHub classic and
+- **Secret redaction.** 17 built-in patterns (AWS, GitHub classic and
   fine-grained, Anthropic, OpenAI including `sk-proj-`, Google, Slack
   tokens and webhooks, bearer tokens, password and `api_key` /
   `secret` / `token` assignments, passwords in `https://` and
-  `postgres://`-style URLs, PEM blocks) replace matches with
-  `[REDACTED:type]`. Overlapping matches are merged into one
+  `postgres://`-style URLs, PEM blocks, email addresses, public IPv4
+  addresses) replace matches with `[REDACTED:type]`. Code that only
+  names a password (`password: str`, `os.environ.get("PASSWORD")`) is
+  left alone. Git remotes (`git@github.com:`), no-reply senders and
+  example domains are not treated as emails; private, loopback and
+  documentation IP ranges and well-known resolvers (`1.1.1.1`,
+  `8.8.8.8`) stay. Overlapping matches are merged into one
   redaction, so a key is never left half-removed. Export reports both
   the count of unique secrets found and the total markers written; a
   redaction log lives at `.claude-handoff/redaction-log.json`
@@ -258,7 +272,11 @@ the file without installing it.
   or a hook-based tool.
 - **Redaction is a safety rail, not a guarantee.** Patterns can't catch
   every secret shape, and the `.env` scan only knows the values on the
-  exporting machine. Use `.claude-handoff-ignore` for project-specific
+  exporting machine. Personal data beyond emails and IP addresses —
+  names, phone models, what your users wrote, a public tunnel URL —
+  is not recognised at all, and neither are emails written unusually
+  (URL-encoded, non-ASCII, split by invisible characters) or IPv6
+  addresses. Use `.claude-handoff-ignore` for project-specific
   patterns. Always diff before committing, and send an archive only to
   people you would show the conversation to.
 
@@ -266,13 +284,20 @@ the file without installing it.
 
 - **`MEMORY.md` is not bundled.** Claude Code regenerates it from the
   sibling memory files via `/dream` consolidation; shipping a stale
-  one would stamp over the receiver's. Individual memory files are
-  bundled with `--memory`.
+  one would stamp over the receiver's. The individual memory files are
+  bundled.
+- **Not in the Claude desktop app's list.** The desktop app keeps its
+  own record of each session it shows, outside `~/.claude/`. An
+  imported session has none, so it appears in the terminal's
+  `claude --resume` and `/resume`, not in the app's sidebar.
 - **Windows untested.** Slug computation and path rewriting have
   only been validated on Linux. macOS should work (same POSIX paths
   - realpath + NFC handling). Windows likely needs work.
-- **Large sessions.** Some sessions are 2 MB+. Consider
-  `.gitattributes` with git-lfs on projects with many sessions.
+- **Large sessions.** Long sessions reach tens of MB, and GitHub
+  refuses files over 100 MB. Send those with `-o` instead of
+  committing them, or use git-lfs. Import warns when resuming will
+  load a lot; for a compacted session that is only the part since the
+  last compaction.
 - **Session forking.** If Alice exports, Neo imports, Neo continues,
   Neo exports — the merge story is "skip or overwrite" right now.
   Proper fork/merge is future work.

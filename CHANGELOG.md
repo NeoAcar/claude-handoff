@@ -4,6 +4,48 @@ All notable changes to `@neoacar/claude-handoff`. The format follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0]
+
+Shaped by a real handoff of a 40,000-record Claude desktop session to a
+teammate.
+
+### Changed
+
+- **Project memory is exported by default.** `--memory` is gone;
+  `--no-memory` leaves the memory files out. Export names every memory
+  file it sends, and `--dry-run` lists them, since memory can hold
+  personal notes. **Behaviour change:** a plain `export` now carries
+  memory files it left out before.
+- **Session list.** The list and the picker show each session's ID and
+  when it was last used, and mark sessions that continue an earlier one
+  after it ran out of context (they share its title).
+- **Large-transcript warning.** It measures what `claude --resume` loads
+  — the part after the last compaction — rather than the whole file, so
+  a 115 MB session compacted a dozen times no longer warns as if
+  resuming would read all of it.
+
+### Fixed
+
+- **The `password` pattern redacted code.** `password: str`,
+  `password = os.environ.get(...)` and `password == other` lost their
+  right-hand side, and an empty `DB_PASSWORD=` took the next line with
+  it. The value must now sit on the label's line (or, for a YAML key,
+  the indented line below), and types, calls that read a password,
+  references through config-like objects, comparisons and empty
+  strings are left alone. Quoted keys (`"password": "…"`) are now
+  caught too.
+
+### Added
+
+- **Email addresses** are redacted (`[REDACTED:email]`), not only the
+  Claude account's. Git remotes, no-reply senders, example domains and
+  names like `logo@2x.png` are left alone.
+- **Public IPv4 addresses** are redacted (`[REDACTED:ip]`). Private,
+  loopback, link-local, carrier-NAT, documentation and multicast
+  ranges, well-known resolvers and version numbers stay.
+- README: imported sessions don't appear in the Claude desktop app's
+  sidebar (the app keeps its own records); use `claude --resume`.
+
 ## [0.3.4]
 
 ### Fixed
