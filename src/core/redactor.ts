@@ -11,6 +11,20 @@ export interface RedactionPattern {
   name: string;
   regex: RegExp;
   replacement: string;
+  /**
+   * For a pattern that matches one exact string: that string. A text that
+   * doesn't contain it is skipped without running the regex — exports
+   * carry hundreds of these, and most strings contain none of them.
+   */
+  literal?: string;
+  /** With `literal`: compare case-insensitively (the text is lowercased once). */
+  literalIgnoreCase?: boolean;
+  /**
+   * A cheap test every match must pass somewhere in the text (`@` for an
+   * email). Most strings fail it, and the full pattern — whose leading
+   * lookbehinds are tried at every position — never runs on them.
+   */
+  prefilter?: RegExp;
 }
 
 /**
@@ -56,33 +70,39 @@ const EMAIL_TLDS =
 const DEFAULT_PATTERNS: RedactionPattern[] = [
   {
     name: 'aws-key',
+    prefilter: /AKIA/,
     regex: /AKIA[0-9A-Z]{16}/g,
     replacement: '[REDACTED:aws-key]',
   },
   {
     name: 'aws-secret',
+    prefilter: /(?:aws_secret|secret_key)\w*\s{0,10}[:=]/i,
     regex:
       /(?<=(?:aws_secret_access_key|aws_secret|secret_key)\s{0,10}[:=]\s{0,10})[A-Za-z0-9/+=]{40}/gi,
     replacement: '[REDACTED:aws-secret]',
   },
   {
     name: 'github-token',
+    prefilter: /gh[pousr]_/,
     regex: /gh[pousr]_[A-Za-z0-9]{36,}/g,
     replacement: '[REDACTED:github-token]',
   },
   {
     name: 'github-pat',
+    prefilter: /github_pat_/,
     // Fine-grained personal access tokens.
     regex: /github_pat_[A-Za-z0-9_]{30,}/g,
     replacement: '[REDACTED:github-pat]',
   },
   {
     name: 'anthropic-key',
+    prefilter: /sk-ant-/,
     regex: /sk-ant-[A-Za-z0-9_-]+/g,
     replacement: '[REDACTED:anthropic-key]',
   },
   {
     name: 'openai-key',
+    prefilter: /sk-/,
     // Legacy keys are `sk-` + 32+ alphanumerics. Project / service-account /
     // admin keys carry a prefix and use `-` and `_` in the body.
     regex: /sk-(?:(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{32,})/g,
@@ -90,31 +110,37 @@ const DEFAULT_PATTERNS: RedactionPattern[] = [
   },
   {
     name: 'google-api-key',
+    prefilter: /AIza/,
     regex: /AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g,
     replacement: '[REDACTED:google-api-key]',
   },
   {
     name: 'slack-token',
+    prefilter: /xox[a-z]-/,
     regex: /xox[a-z]-[A-Za-z0-9-]{10,}/g,
     replacement: '[REDACTED:slack-token]',
   },
   {
     name: 'slack-webhook',
+    prefilter: /hooks\.slack\.com/,
     regex: /hooks\.slack\.com\/services\/[A-Za-z0-9/_-]{20,}/g,
     replacement: 'hooks.slack.com/services/[REDACTED:slack-webhook]',
   },
   {
     name: 'bearer',
+    prefilter: /[Bb]earer /,
     regex: /[Bb]earer [A-Za-z0-9._-]{20,}/g,
     replacement: 'Bearer [REDACTED:bearer]',
   },
   {
     name: 'password',
+    prefilter: /(?:password|passwd|pwd)["']?[ \t]{0,10}[=:]/i,
     regex: PASSWORD_REGEX,
     replacement: '[REDACTED:password]',
   },
   {
     name: 'secret-assignment',
+    prefilter: /(?:key|secret|token)(?:[_-]?(?:key|id|value))?['"]?\s{0,10}[:=]/i,
     // `api_key = "…"`, `"client_secret": "…"`, `SECRET_KEY=…`, `TOKEN=…`.
     // The value must be 16+ characters and contain a digit, so
     // `token = parseAuthorizationHeader` and other plain identifiers on
@@ -126,6 +152,7 @@ const DEFAULT_PATTERNS: RedactionPattern[] = [
   },
   {
     name: 'url-with-creds',
+    prefilter: /:\/\//,
     // Match only true user:pass@host forms. The previous pattern
     // [^:]+:[^@]+@ was too greedy — in a line containing any URL and a later
     // `@` (e.g., email addresses, npm changelog notices), it matched across
@@ -136,6 +163,7 @@ const DEFAULT_PATTERNS: RedactionPattern[] = [
   },
   {
     name: 'url-password',
+    prefilter: /:\/\//,
     // Any scheme (postgres://, redis://, amqp://, …): replace only the
     // password, so the reader still sees which service and user it was.
     regex: /(?<=\b[a-z][a-z0-9+.-]{1,20}:\/\/[^:/?#@\s]{1,100}:)[^@/?#\s]+(?=@)/gi,
@@ -143,6 +171,7 @@ const DEFAULT_PATTERNS: RedactionPattern[] = [
   },
   {
     name: 'email',
+    prefilter: /@/,
     // Any email address. Left alone: the user part of a URL
     // (`postgres://admin:pw@db` — url-password handles that), git remotes
     // (`git@github.com:…`), no-reply senders and reserved example domains.
@@ -162,6 +191,7 @@ const DEFAULT_PATTERNS: RedactionPattern[] = [
   },
   {
     name: 'ip',
+    prefilter: /\d\.\d+\.\d+\.\d/,
     // Public IPv4 addresses (visitor and server addresses). Private,
     // loopback, link-local, carrier-NAT, documentation and multicast
     // ranges stay, as do well-known public resolvers, and dotted
@@ -174,6 +204,7 @@ const DEFAULT_PATTERNS: RedactionPattern[] = [
   },
   {
     name: 'private-key',
+    prefilter: /PRIVATE KEY/,
     regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
     replacement: '[REDACTED:private-key]',
   },
@@ -210,8 +241,20 @@ export function redactText(text: string, customPatterns: RedactionPattern[] = []
   // short — `sk-ant-…<env value>…tail` would lose only its head and middle,
   // and the tail would ship.
   const spans: Span[] = [];
+  let lowered: string | undefined;
   allPatterns.forEach((pattern, order) => {
-    const regex = new RegExp(pattern.regex.source, pattern.regex.flags);
+    if (pattern.literal !== undefined) {
+      if (text.length < pattern.literal.length) return;
+      if (pattern.literalIgnoreCase) {
+        lowered ??= text.toLowerCase();
+        if (!lowered.includes(pattern.literal.toLowerCase())) return;
+      } else if (!text.includes(pattern.literal)) {
+        return;
+      }
+    }
+    if (pattern.prefilter !== undefined && !pattern.prefilter.test(text)) return;
+    const regex = scanner(pattern);
+    regex.lastIndex = 0;
     let match: RegExpExecArray | null;
     while ((match = regex.exec(text)) !== null) {
       if (match[0].length === 0) {
@@ -278,6 +321,25 @@ export function redactText(text: string, customPatterns: RedactionPattern[] = []
   return { text: result, hits };
 }
 
+/**
+ * One global regex per pattern, compiled once and reused: redactText runs
+ * on every string of a transcript, and building a RegExp per call per
+ * pattern was most of an export's time. Callers reset `lastIndex`.
+ */
+const scanners = new WeakMap<RedactionPattern, RegExp>();
+
+function scanner(pattern: RedactionPattern): RegExp {
+  let regex = scanners.get(pattern);
+  if (regex === undefined) {
+    const flags = pattern.regex.flags.includes('g')
+      ? pattern.regex.flags
+      : pattern.regex.flags + 'g';
+    regex = new RegExp(pattern.regex.source, flags);
+    scanners.set(pattern, regex);
+  }
+  return regex;
+}
+
 interface Span {
   start: number;
   end: number;
@@ -337,6 +399,8 @@ export function literalPattern(
     name,
     regex: new RegExp(literal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'g' : 'gi'),
     replacement,
+    literal,
+    literalIgnoreCase: !caseSensitive,
   };
 }
 
@@ -426,6 +490,7 @@ export function learnSecretValues(text: string): LearnedSecret[] {
   for (const pattern of DEFAULT_PATTERNS) {
     const extract = LEARNABLE[pattern.name];
     if (!extract) continue;
+    if (pattern.prefilter !== undefined && !pattern.prefilter.test(text)) continue;
     const regex = new RegExp(pattern.regex.source, pattern.regex.flags);
     for (const match of text.matchAll(regex)) {
       const raw = extract(match[0]);
