@@ -41,7 +41,7 @@ If the command is missing, tell the user to install it with \`npm install -g @ne
 - From the repo, after \`git pull\`: \`claude-handoff import\`
 - From a file: \`claude-handoff import <file>\`
 
-Then give the user the \`claude --resume <id>\` line the command printed, and pass on any warnings it printed (a missing commit, edits the sender never committed).
+Then give the user the \`claude --resume <id> --allow-account-switch\` line the command printed, and pass on any warnings it printed (a missing commit, edits the sender never committed). The flag is needed because the bundle carries no account ID, so Claude Code treats the session as started under another account; tell the user that, and that Claude Code versions too old to know the flag resume it without one.
 
 ## Rules
 

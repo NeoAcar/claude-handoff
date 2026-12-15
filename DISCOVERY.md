@@ -388,6 +388,14 @@ works with them carried as they are (after path rewriting and redaction).
   `cleanupPeriodDays` (default 30). Anything that writes transcripts with
   an old mtime — a restored backup, or import pinning the sender's mtime
   before 0.3.4 — loses them on the next sweep.
+- By 2.1.347, `claude --resume` compares the `session-owner` account with
+  the signed-in one and refuses a mismatch ("This session was started
+  with another account") unless `--allow-account-switch` is passed; the
+  interactive picker offers a copy with a new ID instead. Export writes
+  the nil UUID there, so every imported session needs the flag. Resuming
+  with the flag does not rewrite `session-owner`, so every later resume
+  needs it too. Verified 2026-12-15: with the flag the imported session
+  resumes under its own ID with its context.
 - Round-trip (repo route and `-o` file, imported at a different path)
   passed: the resumed session recalled earlier context and used the new
   project path.

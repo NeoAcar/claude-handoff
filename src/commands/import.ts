@@ -328,10 +328,19 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
     );
   }
 
-  console.log('Open Claude Code and use /resume to see imported sessions.');
-  if (importedIds.length > 0 && importedIds.length <= 3) {
-    console.log('Or jump straight in:');
-    for (const id of importedIds) console.log(`  claude --resume ${id}`);
+  if (importedIds.length > 0) {
+    console.log('Resume one with:');
+    for (const id of importedIds.slice(0, 3)) {
+      console.log(`  claude --resume ${id} --allow-account-switch`);
+    }
+    if (importedIds.length > 3) console.log('  (or pick from /resume in Claude Code)');
+    // The bundle carries no account ID, so Claude Code treats every
+    // imported session as started under another account.
+    console.log(
+      'Recent Claude Code versions resume a session started under another account only with ' +
+        '--allow-account-switch; without it they offer a copy with a new ID. ' +
+        "Older versions don't know the flag: leave it off there.",
+    );
   }
 }
 

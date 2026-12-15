@@ -63,7 +63,8 @@ describe('skill content', () => {
   it('only mentions flags the CLI really has', async () => {
     const cli = await readFile(join(import.meta.dirname, '..', '..', 'src', 'cli.ts'), 'utf-8');
     const flags = new Set(SKILL_CONTENT.match(/--[a-z][a-z-]+/g));
-    flags.delete('--resume'); // claude's own flag
+    flags.delete('--resume'); // claude's own flags
+    flags.delete('--allow-account-switch');
     for (const flag of flags) {
       expect(cli, flag).toContain(`'${flag}`);
     }
