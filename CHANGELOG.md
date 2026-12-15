@@ -4,6 +4,22 @@ All notable changes to `@neoacar/claude-handoff`. The format follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.1]
+
+Verified end-to-end against Claude Code 2.1.347.
+
+### Fixed
+
+- **Resuming an imported session failed on Claude Code 2.1.347.** Recent
+  versions refuse to resume a session started under another account,
+  and a bundle carries no account ID, so `claude --resume <id>` stopped
+  with "This session was started with another account". `import` now
+  prints `claude --resume <id> --allow-account-switch` and says why;
+  the README and the skill explain it. The tool does not write the
+  receiver's account into the transcript to get past the check —
+  continuing under another account is a decision Claude Code leaves to
+  the user.
+
 ## [0.4.0]
 
 Shaped by a real handoff of a 40,000-record Claude desktop session to a

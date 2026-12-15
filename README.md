@@ -42,7 +42,7 @@ git add .claude-shared/ && git commit -m "handoff" && git push
 # Neo's machine
 git pull
 claude-handoff import                 # reconstruct sessions under ~/.claude/projects/
-claude --resume                       # pick Alice's session, keep going
+claude --resume <id> --allow-account-switch   # the line import printed; keep going
 ```
 
 There is no setup step. `export` shows your sessions by title, the way
@@ -304,6 +304,19 @@ the file without installing it.
 
 ## FAQ
 
+### Why does `claude --resume` say the session was started with another account?
+
+Recent Claude Code versions record the signed-in account in every
+session and refuse to resume one under a different account unless you
+pass `--allow-account-switch`; without it they offer to continue in a
+copy with a new ID. A bundle carries no account ID (export scrubs it),
+so every imported session counts as another account's, even your own
+from another machine. That is why `import` prints
+`claude --resume <id> --allow-account-switch`. Claude Code asks so
+that one account's history isn't sent under another by accident: pass
+the flag when you mean to continue the handed-over session on your
+own sign-in. Versions too old to know the flag resume without it.
+
 ### How do I move my Claude Code sessions to a new computer?
 
 If the project sits at exactly the same absolute path on the new
@@ -384,7 +397,7 @@ living on the original machine.
 claude-handoff covers the other case: the transcript itself moves, so
 a teammate (or you, on another machine) can `/resume` it there with the
 original machine switched off. Last verified end-to-end (export →
-import → `claude --resume`) against Claude Code 2.1.331.
+import → `claude --resume`) against Claude Code 2.1.347.
 `claude-handoff doctor` tells you if your Claude Code is newer than that.
 
 ## Related discussions
