@@ -72,6 +72,7 @@ macOS/Linux use a dash-separated slug; Windows likely differs. Do not ship Windo
 
 - Write tests alongside features, not after
 - Every function in `src/core/` has unit tests
+- Tests never touch the real home: `test/setup.ts` replaces it. Delete only paths built from a test's own scratch directory, never a path the code under test computed (that once deleted a developer's real sessions on Windows)
 - Integration tests use fixture JSONL files in `test/fixtures/sessions/`
 - At least one end-to-end test simulates Alice → repo → Neo round-trip
 - Before claiming a feature works: run it manually against a real `~/.claude/projects/` session and document the result in a PR comment

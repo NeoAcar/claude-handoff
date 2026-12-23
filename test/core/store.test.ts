@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import {
   canonicalizeProjectRoot,
   findProjectStoreDir,
-  getClaudeProjectsDir,
   getOrComputeStoreDir,
   listProjectSessionFiles,
   resolveMainSessionFile,
@@ -13,8 +12,9 @@ import {
 } from '../../src/core/store.js';
 
 // Hermetic setup: every test uses a fake HOME under os.tmpdir() so the
-// real ~/.claude/ on this machine is never touched. The `store` module
-// reads HOME via os.homedir(), which on POSIX honors process.env.HOME.
+// real ~/.claude/ on this machine is never touched. test/setup.ts makes
+// os.homedir() follow HOME on every platform. Deletions still name the
+// scratch directory itself, never a path the code under test computed.
 
 let tmpHome: string;
 let originalHome: string | undefined;
@@ -53,7 +53,7 @@ async function seedProjectStore(
 
 // Clean up the fake projects dir between tests so seeding is isolated.
 afterEach(async () => {
-  const projectsDir = getClaudeProjectsDir();
+  const projectsDir = join(tmpHome, '.claude', 'projects');
   await rm(projectsDir, { recursive: true, force: true });
   await mkdir(projectsDir, { recursive: true });
 });
@@ -170,7 +170,7 @@ describe('findProjectStoreDir', () => {
   });
 
   it('returns null when projects dir is absent', async () => {
-    await rm(getClaudeProjectsDir(), { recursive: true, force: true });
+    await rm(join(tmpHome, '.claude', 'projects'), { recursive: true, force: true });
     const result = await findProjectStoreDir('/home/alice/projects/myapp');
     expect(result).toBeNull();
   });
