@@ -63,7 +63,7 @@ This tool only touches files inside `~/.claude/` and `.claude-shared/`. It must 
 The tool writes files into `.claude-shared/`. Humans run `git add` and `git commit`. Do not call git from the tool.
 
 **Slug format is OS-specific.**
-macOS/Linux use a dash-separated slug; Windows likely differs. Do not ship Windows support without running on Windows. If in doubt, print a clear "platform not tested" warning on startup.
+Every system uses the same rule: characters other than letters, digits and `-` become `-` (`C:\Users\a\app` → `C--Users-a-app`). Windows is supported and must be tested on Windows, always in a throwaway profile (`USERPROFILE` pointed at a scratch directory), never in the developer's own. Bundles spell every path with `/`; `paths.ts` converts on the way in and out.
 
 **Dry-run is the default posture for destructive operations.**
 `export` and `import` without `--yes` should either prompt for confirmation or default to `--dry-run` and print what would happen. User should never be surprised by a write.

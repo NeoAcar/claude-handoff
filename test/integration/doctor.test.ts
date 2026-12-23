@@ -92,10 +92,13 @@ describe('doctor', () => {
     expect(claudeCode?.detail).toContain('99.0.0');
   });
 
-  it('warns on old Node and on Windows', async () => {
-    const checks = await runDoctor(project, { nodeVersion: '18.19.0', platform: 'win32' });
+  it('warns on old Node, and says which platforms are untested', async () => {
+    const on = async (platform: string) =>
+      find(await runDoctor(project, { nodeVersion: '18.19.0', platform }), 'Platform')?.status;
+    const checks = await runDoctor(project, { nodeVersion: '18.19.0', platform: 'linux' });
     expect(find(checks, 'Node.js')?.status).toBe('warn');
-    expect(find(checks, 'Platform')?.status).toBe('warn');
+    expect(await on('win32')).toBe('ok');
+    expect(await on('darwin')).toBe('info');
   });
 
   it('reports bundles written by an older version, and env values it would scrub', async () => {

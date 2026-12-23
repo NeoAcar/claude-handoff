@@ -89,6 +89,9 @@ async function seedAlice(): Promise<{ home: string; project: string; gitRoot: st
   return { home, project, gitRoot };
 }
 
+/** Import writes paths inside text with forward slashes, on Windows too. */
+const inText = (p: string) => p.replace(/\\/g, '/');
+
 describe('memory round-trip', () => {
   it('exports memory and imports into the recipient git-root-keyed dir', async () => {
     const alice = await seedAlice();
@@ -162,13 +165,13 @@ describe('memory round-trip', () => {
     const neoConventions = await readFile(join(neoMemDest, 'project_conventions.md'), 'utf-8');
     expect(neoConventions).not.toContain('{{CLAUDE_STORE}}');
     expect(neoConventions).not.toContain(alice.project);
-    expect(neoConventions).toContain(neoProject);
+    expect(neoConventions).toContain(inText(neoProject));
     // The in-file reference to another memory path should now point at
     // Neo's store, not Alice's.
-    expect(neoConventions).toContain(`${neoMemDest}/logs/2026/details.md`);
+    expect(neoConventions).toContain(inText(`${neoMemDest}/logs/2026/details.md`));
 
     const neoLog = await readFile(join(neoMemDest, 'logs', '2026', 'details.md'), 'utf-8');
-    expect(neoLog).toContain(neoProject);
+    expect(neoLog).toContain(inText(neoProject));
     expect(neoLog).not.toContain(alice.project);
 
     // MEMORY.md stays absent — Claude Code will rebuild it.

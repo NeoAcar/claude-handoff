@@ -78,10 +78,10 @@ export function portableToLocal(
   localStoreDir?: string,
 ): string {
   let result = text;
-  result = replacePathPrefix(result, PROJECT_ROOT_PLACEHOLDER, localRoot);
-  result = replacePathPrefix(result, HOME_PLACEHOLDER, localHome);
+  result = replacePlaceholder(result, PROJECT_ROOT_PLACEHOLDER, localRoot);
+  result = replacePlaceholder(result, HOME_PLACEHOLDER, localHome);
   if (localStoreDir) {
-    result = replacePathPrefix(result, CLAUDE_STORE_PLACEHOLDER, localStoreDir);
+    result = replacePlaceholder(result, CLAUDE_STORE_PLACEHOLDER, localStoreDir);
     const key = storeKey(localStoreDir);
     if (key) result = replacePathPrefix(result, CLAUDE_STORE_KEY_PLACEHOLDER, key);
   }
@@ -95,6 +95,11 @@ export function portableToLocal(
  * `--claude-worktrees-…`); each of those carries the sender's path.
  */
 function replaceToken(text: string, token: string, to: string): string {
+  if (/^[A-Za-z]--/.test(token)) {
+    // A Windows key: some clients write the drive letter in lower case.
+    const regex = new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(token)}(?![A-Za-z0-9])`, 'gi');
+    return text.replace(regex, () => to);
+  }
   if (!text.includes(token)) return text;
   const isWordChar = (ch: string | undefined) => ch !== undefined && /[A-Za-z0-9]/.test(ch);
   const parts: string[] = [];
@@ -137,7 +142,102 @@ function storeKey(storeDir: string): string {
  */
 function replacePathPrefix(text: string, from: string, to: string): string {
   if (!from || from.length === 0) return text;
+  if (isWindowsPath(from)) return replaceWindowsPath(text, from, to);
   return replaceWithBoundaryCheck(text, from, to);
+}
+
+// --- Windows ---
+//
+// Bundles always spell paths with `/`, whichever system wrote them.
+
+/** `C:\\x`, `C:/x` or `\\\\server\\share`. Judged by shape, not by the running platform. */
+export function isWindowsPath(p: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(p) || p.startsWith('\\\\');
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** One path component inside running text: up to whitespace, a quote, a separator or a bracket. */
+const TEXT_SEGMENT = '[^\\s"\'`\\\\/<>|:*?,;()\\[\\]{}]+';
+
+/** A string that is nothing but a path, possibly with spaces — not a command line or prose. */
+const PATH_REST = /^(?:[\\/](?!.*\s[-/])[^"'`<>|*?\r\n]*)?$/;
+
+interface WindowsMatcher {
+  /** Cheap test: the last component occurs at all. */
+  hint: string;
+  regex: RegExp;
+}
+
+const windowsMatchers = new Map<string, WindowsMatcher>();
+
+/**
+ * Matches a Windows directory in every spelling a transcript uses:
+ * `C:\\Users\\alice`, the same with its backslashes escaped once or more
+ * (JSON inside a string), `C:/Users/alice`, and `/c/Users/alice` from Git
+ * Bash or `/mnt/c/…` from WSL. Letter case is ignored, as Windows does.
+ *
+ * The first separator is captured and the rest must repeat it, so in
+ * escaped text the `\\n` after a path is not mistaken for a component.
+ */
+function windowsMatcher(dir: string): WindowsMatcher {
+  let matcher = windowsMatchers.get(dir);
+  if (matcher === undefined) {
+    const unc = dir.startsWith('\\\\');
+    const parts = dir.split(/[\\/]+/).filter((p) => p !== '');
+    const [first, ...rest] = parts.map(escapeRegExp);
+    const drive = unc ? '' : parts[0][0];
+    const heads = unc
+      ? `(?<![\\\\/])(?:\\\\{2,16}|//)${first}(?<sep>\\\\{1,8}|/)`
+      : `(?:(?<![A-Za-z0-9])${drive}:|(?<![\\w.:/\\\\-])/(?:mnt/)?${drive}(?=/))(?<sep>\\\\{1,8}|/)`;
+    const body = rest.join('\\k<sep>');
+    const end = '(?=$|[/\\\\"\'` \\t\\n\\r:;,)\\]}>|&=?!#*])';
+    const tail = `(?<tail>(?:\\k<sep>${TEXT_SEGMENT})*(?:\\k<sep>)?)`;
+    matcher = {
+      hint: parts[parts.length - 1].toLowerCase(),
+      regex: new RegExp(`${heads}${body}${end}${tail}`, 'gi'),
+    };
+    windowsMatchers.set(dir, matcher);
+  }
+  return matcher;
+}
+
+function replaceWindowsPath(text: string, dir: string, to: string): string {
+  const { hint, regex } = windowsMatcher(dir);
+  if (!text.toLowerCase().includes(hint)) return text;
+  // The whole string is one path: every separator after it is one too.
+  regex.lastIndex = 0;
+  const first = regex.exec(text);
+  if (first === null) return text;
+  if (first.index === 0) {
+    const rest = text.slice(first[0].length - first.groups!.tail.length);
+    // Any backslash that isn't this path's separator is something else (`\\n`).
+    const portable = rest.split(first.groups!.sep).join('/');
+    if (PATH_REST.test(rest) && !portable.includes('\\')) return to + portable;
+  }
+  return text.replace(regex, (...args) => {
+    const { tail } = args[args.length - 1] as { tail: string };
+    return to + tail.replace(/\\+/g, '/');
+  });
+}
+
+/**
+ * Put a local directory in place of its placeholder. On Windows a string
+ * that is only a path (`cwd`, `file_path`) gets native backslashes, so
+ * Claude Code recognises it. Inside text and commands it gets forward
+ * slashes, which Windows accepts, Git Bash needs, and embedded JSON can
+ * hold without escaping.
+ */
+function replacePlaceholder(text: string, placeholder: string, dir: string): string {
+  if (!isWindowsPath(dir)) return replacePathPrefix(text, placeholder, dir);
+  if (!text.includes(placeholder)) return text;
+  if (text.startsWith(placeholder)) {
+    const rest = text.slice(placeholder.length);
+    if (PATH_REST.test(rest)) return dir.replace(/\//g, '\\') + rest.replace(/\//g, '\\');
+  }
+  return replacePathPrefix(text, placeholder, dir.replace(/\\/g, '/'));
 }
 
 /**

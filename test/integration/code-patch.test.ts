@@ -81,7 +81,7 @@ describe('uncommitted code', () => {
     process.env.HOME = join(scratch, 'neo');
     output = [];
     await importArchiveCommand(neo, file, { dryRun: false, all: true, overwrite: false });
-    expect(await readFile(join(neo, 'a.ts'), 'utf-8')).toBe('old\n');
+    expect((await readFile(join(neo, 'a.ts'), 'utf-8')).trim()).toBe('old');
     expect(git(neo, 'status', '--porcelain')).toBe('');
     const got = output.join('\n');
     expect(got).toContain('were not committed (secret.ts)');
@@ -89,7 +89,7 @@ describe('uncommitted code', () => {
     const patch = await readFile(command.trim().split(' ').pop()!, 'utf-8');
     expect(patch).not.toContain(KEY);
     execSync(command.trim());
-    expect(await readFile(join(neo, 'a.ts'), 'utf-8')).toBe('new\n');
+    expect((await readFile(join(neo, 'a.ts'), 'utf-8')).trim()).toBe('new');
   });
 
   it('stays out with --no-code, and is explained in HANDOFF.md otherwise', async () => {
@@ -104,6 +104,9 @@ describe('uncommitted code', () => {
     await rm(join(alice, '.claude-shared'), { recursive: true });
     await exportCommand(alice, opts);
     expect(await there()).toBe(true);
+    // Git must not convert line endings in the bundle, or the patch stops applying.
+    const attributes = join(alice, '.claude-shared', '.gitattributes');
+    expect(await readFile(attributes, 'utf-8')).toBe('* -text\n');
     const handoff = await readFile(join(patch, '..', 'HANDOFF.md'), 'utf-8');
     expect(handoff).toContain('## Uncommitted changes in `uncommitted.patch`');
     expect(handoff).toContain('## Not in that commit');

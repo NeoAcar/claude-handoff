@@ -400,6 +400,15 @@ works with them carried as they are (after path rewriting and redaction).
   passed: the resumed session recalled earlier context and used the new
   project path.
 
+### Windows (checked December 2026, Claude Code 2.1.91 on Windows 11)
+
+- Store key: same rule as elsewhere, so `C:\Users\a\My Work\app` is
+  `C--Users-a-My-Work-app`. `claude --resume <id>` found a session
+  imported from Linux under that key.
+- `os.homedir()` reads `USERPROFILE` and ignores `HOME`.
+- Git for Windows checks text out with CRLF by default; `git apply` still
+  applies an LF patch to it.
+
 ## Flags / Deviations from SPEC
 
 1. **`sessions-index.json` does not exist.** SPEC Sections 5.1, 5.2, and 8 reference it. The HANDOFF.md generator must parse metadata from JSONL files directly instead.

@@ -54,8 +54,18 @@ export async function ensureLocalDirIgnored(projectRoot: string): Promise<string
   return [`Added ${missing.join(', ')} to .gitignore (keeps local logs and archives out of git)`];
 }
 
-/** Write the explanatory README into `.claude-shared/` if it isn't there. */
+/**
+ * Write the explanatory README into `.claude-shared/` if it isn't there,
+ * and a `.gitattributes` that keeps git from converting line endings: on
+ * Windows a checkout would otherwise rewrite transcripts and break
+ * `uncommitted.patch`.
+ */
 export async function ensureSharedReadme(sharedDir: string): Promise<void> {
+  const attributesPath = path.join(sharedDir, '.gitattributes');
+  if (!(await exists(attributesPath))) {
+    await mkdir(sharedDir, { recursive: true });
+    await writeFile(attributesPath, '* -text\n', 'utf-8');
+  }
   const readmePath = path.join(sharedDir, 'README.md');
   if (await exists(readmePath)) return;
   await mkdir(sharedDir, { recursive: true });

@@ -46,7 +46,9 @@ async function seedAlice(): Promise<{ home: string; project: string }> {
   // that by reading each fixture file and string-replacing the
   // `/fake/user/fake-project` prefix with the real project path.
   const FIXTURE_PROJECT_PREFIX = '/fake/user/fake-project';
-  const rewrite = (s: string) => s.split(FIXTURE_PROJECT_PREFIX).join(project);
+  // The fixtures are JSON, where a Windows path needs its backslashes escaped.
+  const inJson = JSON.stringify(project).slice(1, -1);
+  const rewrite = (s: string) => s.split(FIXTURE_PROJECT_PREFIX).join(inJson);
 
   const storeKey = sanitizeProjectKey(project);
   const storeDir = join(home, '.claude', 'projects', storeKey);
@@ -74,7 +76,10 @@ async function seedAlice(): Promise<{ home: string; project: string }> {
     'utf-8',
   );
   await mkdir(join(sidecarDir, 'session-memory'), { recursive: true });
-  await writeFileAt(join(sidecarDir, 'session-memory', 'summary.md'), rewrite(memRaw));
+  await writeFileAt(
+    join(sidecarDir, 'session-memory', 'summary.md'),
+    memRaw.split(FIXTURE_PROJECT_PREFIX).join(project),
+  );
 
   return { home, project };
 }
@@ -83,6 +88,9 @@ async function writeFileAt(p: string, content: string): Promise<void> {
   const { writeFile } = await import('node:fs/promises');
   await writeFile(p, content, 'utf-8');
 }
+
+/** Import writes paths inside text with forward slashes, on Windows too. */
+const inText = (p: string) => p.replace(/\\/g, '/');
 
 describe('bundle round-trip', () => {
   it('exports a session-with-sidecars as a bundle and imports it into a different machine', async () => {
@@ -148,7 +156,7 @@ describe('bundle round-trip', () => {
 
     // Main transcript lives flat at <store>/<sid>.jsonl with Neo's paths.
     const neoMain = await readFile(join(neoStore, `${SESSION_ID}.jsonl`), 'utf-8');
-    expect(neoMain).toContain(`${neoProject}/README.md`);
+    expect(neoMain).toContain(inText(`${neoProject}/README.md`));
     expect(neoMain).not.toContain('{{PROJECT_ROOT}}');
 
     // Subagent transcript lives under <store>/<sid>/subagents/.
@@ -156,7 +164,7 @@ describe('bundle round-trip', () => {
       join(neoStore, SESSION_ID, 'subagents', 'agent-explore-abc.jsonl'),
       'utf-8',
     );
-    expect(neoSub).toContain(`${neoProject}/README.md`);
+    expect(neoSub).toContain(inText(`${neoProject}/README.md`));
     expect(neoSub).not.toContain('{{PROJECT_ROOT}}');
 
     // Subagent meta sidecar preserved and path-rewritten.
@@ -167,14 +175,14 @@ describe('bundle round-trip', () => {
       ),
     ) as { cwd: string; summary: string };
     expect(neoMeta.cwd).toBe(neoProject);
-    expect(neoMeta.summary).toContain(neoProject);
+    expect(neoMeta.summary).toContain(inText(neoProject));
 
     // Session-memory summary preserved and path-rewritten.
     const neoMem = await readFile(
       join(neoStore, SESSION_ID, 'session-memory', 'summary.md'),
       'utf-8',
     );
-    expect(neoMem).toContain(neoProject);
+    expect(neoMem).toContain(inText(neoProject));
     expect(neoMem).not.toContain('{{PROJECT_ROOT}}');
   });
 

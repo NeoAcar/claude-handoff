@@ -18,6 +18,7 @@ import path from 'node:path';
 import { isEnvFileName } from './envSecrets.js';
 import { checkPatch, diffFile, patchedFiles } from './git.js';
 import type { PatchFit } from './git.js';
+import { isWindowsPath } from './paths.js';
 import { findSecretKinds } from './redactor.js';
 import type { RedactionPattern } from './redactor.js';
 
@@ -153,6 +154,15 @@ export function patchMessage(args: {
   return [`${what}. ${why}:`, `  ${apply}`];
 }
 
+/**
+ * Quote an argument for a command the user will paste. A Windows path is
+ * written with `/` and, if needed, double quotes: the one spelling that
+ * PowerShell, cmd and Git Bash all accept.
+ */
 export function shellQuote(text: string): string {
+  if (isWindowsPath(text)) {
+    const forward = text.replace(/\\/g, '/');
+    return /^[A-Za-z0-9_@%+=:,./~-]+$/.test(forward) ? forward : `"${forward}"`;
+  }
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`;
 }

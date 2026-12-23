@@ -58,8 +58,10 @@ describe('buildCodePatch', () => {
     expect((await patchedFiles(clone, patchPath))!.sort()).toEqual([...files].sort());
     expect((await checkPatch(join(clone, 'src'), patchPath)).fit).toBe('clean');
     git(clone, 'apply', patchPath);
-    expect(await readFile(join(clone, 'src/a.ts'), 'utf-8')).toBe('one\nTWO\nthree');
-    expect(await readFile(join(clone, 'src/new file ş.ts'), 'utf-8')).toBe('fresh\n');
+    // Git for Windows checks text out with CRLF by default.
+    const read = async (f: string) => (await readFile(join(clone, f), 'utf-8')).replace(/\r/g, '');
+    expect(await read('src/a.ts')).toBe('one\nTWO\nthree');
+    expect(await read('src/new file ş.ts')).toBe('fresh\n');
     expect((await checkPatch(clone, patchPath)).fit).toBe('applied');
     await writeFile(join(clone, 'src/a.ts'), 'something else\n');
     expect((await checkPatch(clone, patchPath)).fit).toBe('conflict');
@@ -133,7 +135,7 @@ describe('describeImportedPatch', () => {
     git(repo, 'checkout', '-q', '.');
     const lines = await describeImportedPatch(repo, patchPath);
     expect(lines[0]).toContain('1 file(s) came along (src/a.ts)');
-    expect(lines[1].trim()).toBe(`git -C ${repo} apply ${patchPath}`);
+    expect(lines[1].trim()).toBe(`git -C ${repo} apply ${patchPath}`.replace(/\\/g, '/'));
   });
 
   it('says so when the patch is unreadable', async () => {
@@ -174,7 +176,7 @@ describe('helpers', () => {
 
   it('importedPatchPath stays inside ~/.claude', () => {
     expect(importedPatchPath('abc', '/home/neo')).toBe(
-      '/home/neo/.claude/claude-handoff/patches/abc.patch',
+      join('/home/neo', '.claude', 'claude-handoff', 'patches', 'abc.patch'),
     );
   });
 

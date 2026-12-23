@@ -15,6 +15,7 @@
  */
 
 import path from 'node:path';
+import { isWindowsPath } from './paths.js';
 import os from 'node:os';
 import { createReadStream } from 'node:fs';
 import { lstat, readdir, realpath, stat } from 'node:fs/promises';
@@ -98,8 +99,9 @@ export async function findProjectStoreDir(projectRoot: string): Promise<string |
 
   // Fast path: key match
   const expectedKey = sanitizeProjectKey(canonical);
-  if (entries.includes(expectedKey)) {
-    return path.join(projectsDir, expectedKey);
+  const keyEntry = entries.find((entry) => sameOnThisSystem(entry, expectedKey, canonical));
+  if (keyEntry !== undefined) {
+    return path.join(projectsDir, keyEntry);
   }
 
   // Fallback: inspect stored cwd in each candidate
@@ -108,12 +110,17 @@ export async function findProjectStoreDir(projectRoot: string): Promise<string |
     const storedCwd = await peekStoredCwd(candidateDir);
     if (storedCwd === null) continue;
     const candidateCanonical = storedCwd.normalize('NFC');
-    if (candidateCanonical === canonical) {
+    if (sameOnThisSystem(candidateCanonical, canonical, canonical)) {
       return candidateDir;
     }
   }
 
   return null;
+}
+
+/** Compare names or paths, ignoring case when the project path is a Windows one. */
+function sameOnThisSystem(a: string, b: string, projectPath: string): boolean {
+  return a === b || (isWindowsPath(projectPath) && a.toLowerCase() === b.toLowerCase());
 }
 
 /**

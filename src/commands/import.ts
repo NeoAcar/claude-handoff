@@ -267,7 +267,7 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
       importStateChanged = true;
     }
 
-    const title = entry.title ?? '(untitled)';
+    const title = rewriteString(entry.title ?? '(untitled)');
     const sidecarNote = sidecarCount > 0 ? ` + ${sidecarCount} sidecar(s)` : '';
     console.log(
       `  Imported: ${sessionId}.jsonl — ${title} (${importedArtifacts} artifact(s)${sidecarNote})`,

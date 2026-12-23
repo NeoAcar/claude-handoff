@@ -62,7 +62,7 @@ describe('readGitState and hasCommit', () => {
 
     const state = await readGitState(join(dir, 'src'));
     expect(state).toEqual({
-      root: dir,
+      root: dir.replace(/\\/g, '/'), // git prints forward slashes on Windows too
       commit: head,
       branch: 'main',
       dirty: ['src/a.ts', 'src/b.ts'],

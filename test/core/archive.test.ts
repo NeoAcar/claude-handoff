@@ -68,7 +68,9 @@ describe('archive round-trip', () => {
 
   it('writes a tar that standard tools can list', async () => {
     await packArchive(source, archive, '1.0.0');
-    const listing = execFileSync('tar', ['tzf', archive], { encoding: 'utf-8' }).trim().split('\n');
+    const listing = execFileSync('tar', ['tzf', archive], { encoding: 'utf-8' })
+      .trim()
+      .split(/\r?\n/);
     expect(listing[0]).toBe(ARCHIVE_INDEX_NAME);
     expect(listing).toContain('sessions/abc/main.jsonl');
   });
@@ -126,7 +128,7 @@ describe('damaged or foreign archives', () => {
 describe('safeArchivePath', () => {
   it('joins ordinary relative paths', () => {
     expect(safeArchivePath('/dest', 'sessions/abc/main.jsonl')).toBe(
-      '/dest/sessions/abc/main.jsonl',
+      join('/dest', 'sessions', 'abc', 'main.jsonl'),
     );
   });
 

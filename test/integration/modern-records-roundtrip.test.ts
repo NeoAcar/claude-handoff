@@ -114,6 +114,9 @@ async function seedAlice(): Promise<{ home: string; project: string; store: stri
   return { home, project, store };
 }
 
+/** Import writes paths inside text with forward slashes, on Windows too. */
+const inText = (p: string) => p.replace(/\\/g, '/');
+
 describe('modern record shapes round-trip', () => {
   it('prefers ai-title over the last prompt', async () => {
     const alice = await seedAlice();
@@ -180,9 +183,9 @@ describe('modern record shapes round-trip', () => {
 
     // The transcript's pointer and the file it points at agree on Neo's machine.
     const neoMain = await readFile(join(neoStore, `${SESSION_ID}.jsonl`), 'utf-8');
-    expect(neoMain).toContain(`Full output saved to: ${neoToolResult}`);
+    expect(neoMain).toContain(`Full output saved to: ${inText(neoToolResult)}`);
     expect(neoMain).not.toContain('{{CLAUDE_STORE}}');
-    expect(await readFile(neoToolResult, 'utf-8')).toContain(`ls ${neoProject}/src`);
+    expect(await readFile(neoToolResult, 'utf-8')).toContain(`ls ${inText(neoProject)}/src`);
   });
 
   it('keeps identity when redaction is explicitly disabled', async () => {

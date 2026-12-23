@@ -79,7 +79,8 @@ describe('archive round-trip', () => {
     await exportArchiveCommand(alice.project, archive, exportOptions);
 
     expect(await exists(archive)).toBe(true);
-    expect((await stat(archive)).mode & 0o077).toBe(0); // owner-only
+    // Owner-only. Windows has no POSIX modes; the profile folder's ACL applies there.
+    if (process.platform !== 'win32') expect((await stat(archive)).mode & 0o077).toBe(0);
     // The sender's paths appear nowhere in what gets sent, metadata included.
     const sent = execFileSync('tar', ['xzOf', archive], { encoding: 'utf-8' });
     expect(sent).not.toContain(alice.home);
@@ -95,11 +96,11 @@ describe('archive round-trip', () => {
 
     const neoStore = join(neoHome, '.claude', 'projects', sanitizeProjectKey(neoProject));
     const main = await readFile(join(neoStore, `${SESSION_ID}.jsonl`), 'utf-8');
-    expect(main).toContain(`open ${neoProject}/src/main.ts`);
+    expect(main).toContain(`open ${neoProject}/src/main.ts`.replace(/\\/g, '/'));
     expect(main).toContain('[REDACTED:aws-key]');
     expect(main).not.toContain(alice.project);
     expect(await readFile(join(neoStore, SESSION_ID, 'tool-results', 'out.txt'), 'utf-8')).toBe(
-      `listing of ${neoProject}\n`,
+      `listing of ${neoProject.replace(/\\/g, '/')}\n`,
     );
     expect(await exists(join(neoProject, '.claude-shared'))).toBe(false);
   });

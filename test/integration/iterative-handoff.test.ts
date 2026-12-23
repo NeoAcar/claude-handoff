@@ -116,6 +116,7 @@ describe('iterative handoff', () => {
     const aliceSessionPath = await seedSession(alice.storeDir, alice.project, 3);
     process.env.HOME = alice.home;
     await exportCommand(alice.project, {
+      author: 'alice',
       dryRun: false,
       noRedact: true,
       iKnowWhatImDoing: true,
@@ -136,6 +137,7 @@ describe('iterative handoff', () => {
     await appendTurns(neoSessionPath, 4, neo.project); // 3 → 7 records
 
     await exportCommand(neo.project, {
+      author: 'neo',
       dryRun: false,
       noRedact: true,
       iKnowWhatImDoing: true,
@@ -147,7 +149,7 @@ describe('iterative handoff', () => {
     expect(neoEntry.author).toBe('neo');
     expect(neoEntry.sourceRecordCount).toBe(7);
     expect(neoEntry.previousExports).toHaveLength(1);
-    expect(neoEntry.previousExports?.[0].author).toBe(process.env.USER ?? 'alice');
+    expect(neoEntry.previousExports?.[0].author).toBe('alice');
 
     // Round 3 — Alice pulls Neo's update; import should auto-catch-up.
     await cp(join(neo.project, '.claude-shared'), join(alice.project, '.claude-shared'), {

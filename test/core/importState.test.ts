@@ -23,7 +23,9 @@ afterEach(async () => {
 
 describe('importStatePath', () => {
   it('lives inside ~/.claude', () => {
-    expect(importStatePath('/home/neo')).toBe('/home/neo/.claude/claude-handoff/import-state.json');
+    expect(importStatePath('/home/neo')).toBe(
+      join('/home/neo', '.claude', 'claude-handoff', 'import-state.json'),
+    );
   });
 });
 

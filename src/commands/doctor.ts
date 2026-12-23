@@ -35,6 +35,9 @@ export interface DoctorCheck {
 
 const MIN_NODE_MAJOR = 20;
 
+/** Where the whole suite and a real handoff have been run. */
+const TESTED_PLATFORMS = new Set(['linux', 'win32']);
+
 export async function runDoctor(
   projectRoot: string,
   env: { nodeVersion: string; platform: string } = {
@@ -56,10 +59,10 @@ export async function runDoctor(
       ? env.nodeVersion
       : `${env.nodeVersion} — needs ${MIN_NODE_MAJOR} or newer`,
   );
-  if (env.platform === 'win32') {
-    add('warn', 'Platform', 'Windows is untested; store lookup and path rewriting may be wrong');
-  } else {
+  if (TESTED_PLATFORMS.has(env.platform)) {
     add('ok', 'Platform', env.platform);
+  } else {
+    add('info', 'Platform', `${env.platform} — expected to work, not tested`);
   }
 
   // --- Local sessions ---
