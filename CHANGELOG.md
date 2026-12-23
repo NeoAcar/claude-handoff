@@ -4,6 +4,25 @@ All notable changes to `@neoacar/claude-handoff`. The format follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0]
+
+### Added
+
+- **Windows support.** Export and import work on native Windows, and
+  sessions move between Windows and Linux in both directions. Paths are
+  recognised in every spelling a transcript uses (`C:\Users\…`, the same
+  escaped inside JSON, `C:/Users/…`, Git Bash's `/c/Users/…`, any letter
+  case) and written the way the receiving system needs. Before this, a
+  Windows export kept most of them as they were, user name included.
+  Bundles from older versions are rewritten on the next export.
+- `.claude-shared/.gitattributes` keeps git from converting line endings
+  in bundles, which would break `uncommitted.patch` on Windows.
+
+### Fixed
+
+- Import shows a session's title with the local path instead of
+  `{{PROJECT_ROOT}}`.
+
 ## [0.4.2]
 
 Verified end-to-end against Claude Code 2.1.357.

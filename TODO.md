@@ -26,9 +26,9 @@ ranges that shipped them; git history has the details.
 
 ### Known limits, not planned
 
-- Windows-style paths in a transcript (`\\wsl$\Ubuntu\home\…`,
-  `C:\Users\…`) are not rewritten; only POSIX paths are.
-- Windows is untested — needs a machine to test on.
+- Paths into WSL written from Windows (`\\wsl$\Ubuntu\home\…`) are not
+  rewritten.
+- macOS is untested — needs a machine to test on.
 - Very long project paths: Claude Code may hash them instead of
   turning them into a folder name. Store lookup falls back to reading
   `cwd` from session files, which should cope; revisit if someone

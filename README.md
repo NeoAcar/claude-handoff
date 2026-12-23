@@ -302,9 +302,14 @@ the file without installing it.
   own record of each session it shows, outside `~/.claude/`. An
   imported session has none, so it appears in the terminal's
   `claude --resume` and `/resume`, not in the app's sidebar.
-- **Windows untested.** Slug computation and path rewriting have
-  only been validated on Linux. macOS should work (same POSIX paths
-  - realpath + NFC handling). Windows likely needs work.
+- **Platforms.** Tested on Linux and native Windows, including handoffs
+  between the two. macOS uses the same paths as Linux and should work,
+  but nobody has reported a run. On Windows, resuming was checked up to
+  the point where Claude Code finds the session.
+- **Text about another system stays as written.** Paths are translated
+  between Windows and Linux; commands are not. A session full of
+  PowerShell still talks PowerShell on Linux. Paths into WSL written
+  from Windows (`\\wsl$\Ubuntu\home\…`) are not translated.
 - **Large sessions.** Long sessions reach tens of MB, and GitHub
   refuses files over 100 MB. Send those with `-o` instead of
   committing them, or use git-lfs. Import warns when resuming will
@@ -333,7 +338,7 @@ own sign-in. Versions too old to know the flag resume without it.
 
 If the project sits at exactly the same absolute path on the new
 machine, copying `~/.claude/projects/<key>/` across is enough. If the
-path differs (another user name, another folder, another OS), run
+path differs (another user name, another folder, Windows to Linux), run
 `claude-handoff export` on the old machine and `claude-handoff import`
 on the new one. The sessions are stored under a key made from the
 project path, and every path inside the transcripts points to the old

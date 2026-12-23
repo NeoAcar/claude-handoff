@@ -24,9 +24,10 @@ export const LAST_VERIFIED_CLAUDE_CODE = '2.1.357';
  * email and org UUID; 0.3.0 added `.env` values, more key formats, and
  * stopped recording the sender's absolute project path; 0.3.2 added the
  * account UUID, the dashed store key and labelled secrets seen elsewhere;
- * 0.4.0 added email and public IP addresses.
+ * 0.4.0 added email and public IP addresses; 0.5.0 rewrites every spelling
+ * of a Windows path, which used to ship the user name.
  */
-export const REFRESH_BUNDLES_BEFORE = '0.4.0';
+export const REFRESH_BUNDLES_BEFORE = '0.5.0';
 
 /** True when `version` is missing or sorts before `baseline` (numeric x.y.z). */
 export function isOlderVersion(version: string | undefined, baseline: string): boolean {
