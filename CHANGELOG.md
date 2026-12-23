@@ -4,6 +4,39 @@ All notable changes to `@neoacar/claude-handoff`. The format follows
 [Keep a Changelog](https://keepachangelog.com/); the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.2]
+
+Verified end-to-end against Claude Code 2.1.357.
+
+### Added
+
+- **Uncommitted code comes along.** Export carries the uncommitted
+  changes to files the session edited as `uncommitted.patch` and names
+  each one; `--no-code` leaves them out. Import never changes the
+  receiver's files: it saves the patch under `~/.claude/`, checks it
+  against the checkout, and prints the `git apply` command. A patch
+  can't be redacted without breaking it, so files that look like they
+  hold a secret are left out whole, with the reason. **Behaviour
+  change:** a plain `export` now carries code it only warned about.
+
+### Changed
+
+- **Export is about twice as fast on large sessions.** Each redaction
+  pattern now has a cheap pre-check (an `@` for emails, a `password=`
+  label for passwords), and values learned from the session are looked
+  up with a plain substring search before their pattern runs. A
+  40,000-record session went from about 2 minutes to under 1, with the
+  same redactions.
+
+### Security
+
+- **Running this repository's test suite on Windows deleted the
+  developer's Claude Code sessions.** Tests redirect `HOME`, which
+  `os.homedir()` ignores on Windows, so a cleanup step removed the real
+  `~/.claude/projects`. Tests now run in a scratch home on every
+  platform and refuse to start otherwise. The published package was
+  never affected: it contains no tests, and no command deletes sessions.
+
 ## [0.4.1]
 
 Verified end-to-end against Claude Code 2.1.347.

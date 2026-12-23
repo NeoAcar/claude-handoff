@@ -78,11 +78,22 @@ sequential handoff.
 
 **What the receiver is told.** A shared session only makes sense next
 to the code it talks about. Export records the commit it was made from
-and which files the session edited; if some of those edits were never
-committed, it says so before you share. On import, Neo is warned when
-his checkout lacks that commit or those edits. Each bundle also carries
+and which files the session edited. On import, Neo is warned when his
+checkout lacks that commit. Each bundle also carries
 a `HANDOFF.md` — edited files, commands run, the last request — written
 by the tool from the transcript, not by the model.
+
+**Uncommitted code comes along.** If files the session edited were not
+committed yet, export carries those changes as a git patch and names
+each file; `--no-code` leaves them out. Import does not touch Neo's
+files. It saves the patch under `~/.claude/claude-handoff/patches/`,
+checks whether it fits his checkout, and prints the `git apply` command
+for him to run. A patch has to match the code exactly, so it is not
+redacted: a file whose changes look like they hold a secret, a `.env`
+or key file, a binary, or a diff over 1 MB stays behind, and export
+says which and why. Emails, IP addresses and local paths written in the
+code travel as they are. Only files edited with Claude's editing tools
+count; changes made by a shell command do not.
 
 ## What ships across machines
 
@@ -93,6 +104,7 @@ Every session is exported as a bundle directory:
   main.jsonl              # the transcript (streamed, path-rewritten, redacted)
   metadata.json           # author, timestamps, title
   HANDOFF.md              # what the session did, and what may be uncommitted
+  uncommitted.patch       # uncommitted changes to files the session edited, if any
   subagents/*.jsonl       # Explore / Plan / general-purpose agent transcripts
   subagents/*.meta.json   # subagent metadata (agent type, description)
   session-memory/*.md     # session-scoped memory, when present
@@ -366,9 +378,10 @@ conversation to.
 
 ### Does the receiver get the code changes too?
 
-No. Code travels through git as usual. The bundle's `HANDOFF.md` lists
-the branch and commit the session was on, and the import warns when that
-commit is missing or when the sender had uncommitted edits.
+Committed code travels through git as usual, and the import warns when
+the session's commit is missing. Uncommitted changes to files the
+session edited come along as a patch, which the receiver applies with
+the `git apply` command that import prints.
 
 ### Does it work with Codex or other agents?
 
@@ -397,7 +410,7 @@ living on the original machine.
 claude-handoff covers the other case: the transcript itself moves, so
 a teammate (or you, on another machine) can `/resume` it there with the
 original machine switched off. Last verified end-to-end (export →
-import → `claude --resume`) against Claude Code 2.1.347.
+import → `claude --resume`) against Claude Code 2.1.357.
 `claude-handoff doctor` tells you if your Claude Code is newer than that.
 
 ## Related discussions
