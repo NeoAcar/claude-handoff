@@ -20,13 +20,14 @@
  * reconstructed correctly.
  */
 
-import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { portableToLocal, deepRewrite } from '../core/paths.js';
 import { getMemoryDir, getOrComputeStoreDir } from '../core/store.js';
 import { isSafeRelativePath } from '../core/archive.js';
 import { hasCommit } from '../core/git.js';
+import { describeImportedPatch, importedPatchPath, PATCH_FILE } from '../core/codePatch.js';
 import { receiverWarnings } from '../core/handoffContext.js';
 import {
   listSessionFiles,
@@ -272,8 +273,13 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
       `  Imported: ${sessionId}.jsonl — ${title} (${importedArtifacts} artifact(s)${sidecarNote})`,
     );
     const transcript = entry.artifacts.find((a) => a.kind === 'transcript');
+    // Keep the sender's uncommitted code outside the checkout and say how
+    // to apply it. Changing the receiver's files is theirs to do.
+    const patchSource = path.join(sourceBase, PATCH_FILE);
+    const hasPatch = entry.code !== undefined && (await pathExists(patchSource));
     const warnings = receiverWarnings({
       context: entry.context,
+      code: hasPatch ? entry.code : undefined,
       receiverHasCommit: entry.context?.commit
         ? await hasCommit(projectRoot, entry.context.commit)
         : undefined,
@@ -281,6 +287,15 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
       resumeBytes: transcript?.resumeBytes,
     });
     for (const warning of warnings) console.log(`    ! ${warning}`);
+    const patchPath = importedPatchPath(sessionId);
+    if (hasPatch) {
+      await mkdir(path.dirname(patchPath), { recursive: true, mode: 0o700 });
+      await copyFile(patchSource, patchPath);
+      const lines = await describeImportedPatch(projectRoot, patchPath);
+      for (const line of lines) console.log(`    ${line}`);
+    } else {
+      await rm(patchPath, { force: true }); // from an earlier round
+    }
     importedCount++;
     importedIds.push(sessionId);
   }

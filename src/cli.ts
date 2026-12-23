@@ -36,6 +36,7 @@ program
     'Write one file to send directly, instead of .claude-shared/ (named after the session if no name is given)',
   )
   .option('--no-memory', "Leave the project's auto-memory files out")
+  .option('--no-code', 'Leave out uncommitted changes to files the session edited')
   .option('--dry-run', 'Show what would be exported, write nothing', false)
   .addOption(new Option('--session <id|title>').hideHelp())
   .addOption(new Option('--since <date>').hideHelp())
@@ -72,6 +73,7 @@ program
         requireSelection: true,
         keepSignatures: opts.keepSignatures,
         includeMemory: opts.memory,
+        includeCode: opts.code,
         force: opts.force,
         envScan: opts.envScan,
         // On a terminal a bare export offers a picker; scripts and agents

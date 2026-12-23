@@ -48,7 +48,9 @@ import {
 } from '../core/redactor.js';
 import { collectEnvSecrets, envRedactionPatterns } from '../core/envSecrets.js';
 import { readGitState } from '../core/git.js';
-import { buildHandoffContext, renderHandoffMarkdown } from '../core/handoffContext.js';
+import { buildCodePatch, PATCH_FILE } from '../core/codePatch.js';
+import type { CodePatchSummary } from '../core/codePatch.js';
+import { buildHandoffContext, notCarried, renderHandoffMarkdown } from '../core/handoffContext.js';
 import { ensureLocalDirIgnored, ensureSharedReadme } from './init.js';
 import { humanAge } from './status.js';
 import type { RedactionHit, RedactionPattern } from '../core/redactor.js';
@@ -81,6 +83,11 @@ export interface ExportOptions {
    * sends, and `--no-memory` leaves them out.
    */
   includeMemory?: boolean;
+  /**
+   * Carry the uncommitted changes to files the session edited, as a git
+   * patch. On by default; `--no-code` leaves them out.
+   */
+  includeCode?: boolean;
   /**
    * Override the fork-detection refusal: export even when the local
    * session has fewer records than the shared bundle (which normally
@@ -142,6 +149,7 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
   const sessionsDir = path.join(sharedDir, 'sessions');
   const localDir = path.join(projectRoot, '.claude-handoff');
   const includeMemory = options.includeMemory ?? true;
+  const includeCode = options.includeCode ?? true;
 
   // Find session files
   let sessionFiles = await listProjectSessionFiles(projectRoot);
@@ -313,6 +321,21 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
         console.log(
           `\nMemory files that go with them (--no-memory to leave them out):\n` +
             memoryFiles.map((m) => `  ${m.relativePath}`).join('\n'),
+        );
+      }
+    }
+    if (!nothingChosen && includeCode) {
+      const git = await readGitState(projectRoot);
+      const files = new Set(
+        sessionFiles.flatMap(
+          (f) => buildHandoffContext(metaByFile.get(f)!.activity, git, (t) => t).uncommittedEdits,
+        ),
+      );
+      if (files.size > 0) {
+        console.log(
+          `\nUncommitted code that goes with them (--no-code to leave it out; files that ` +
+            `look like they hold a secret stay behind):\n` +
+            [...files].map((file) => `  ${file}`).join('\n'),
         );
       }
     }
@@ -594,9 +617,27 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
       return redacted;
     };
     const context = buildHandoffContext(meta.activity, gitState, clean);
+    let code: CodePatchSummary | undefined;
+    if (includeCode && gitState && context.uncommittedEdits.length > 0) {
+      const built = await buildCodePatch(
+        gitState.root,
+        context.uncommittedEdits,
+        options.noRedact ? undefined : sessionPatterns,
+      );
+      code = built.summary;
+      if (built.patch !== '') {
+        await writeFile(path.join(bundleDir, PATCH_FILE), built.patch, 'utf-8');
+      }
+    }
     await writeFile(
       path.join(bundleDir, 'HANDOFF.md'),
-      renderHandoffMarkdown({ title, author, exportedAt: metadataPayload.exportedAt, context }),
+      renderHandoffMarkdown({
+        title,
+        author,
+        exportedAt: metadataPayload.exportedAt,
+        context,
+        code,
+      }),
       'utf-8',
     );
 
@@ -617,6 +658,7 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
       artifacts,
       exportedWith: TOOL_VERSION,
       context,
+      ...(code ? { code } : {}),
       ...(previousExportsForEntry ? { previousExports: previousExportsForEntry } : {}),
     };
 
@@ -635,12 +677,24 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
     console.log(
       `  Exported: ${sessionId}/ — ${title} (${mainTransform.count} records${sidecarNote})${suffix}`,
     );
-    if (context.uncommittedEdits.length > 0) {
+    // Code leaves with the bundle: name every file, like memory.
+    if (code && code.files.length > 0) {
       console.log(
-        `    Note: ${context.uncommittedEdits.length} file(s) this session edited are not committed ` +
-          `(${context.uncommittedEdits.slice(0, 3).join(', ')}${context.uncommittedEdits.length > 3 ? ', …' : ''}). ` +
-          'Commit and push them too, or the receiver resumes without those changes.',
+        `    Carries uncommitted changes to ${code.files.length} file(s), leave them out with --no-code:`,
       );
+      for (const file of code.files) console.log(`      ${file}`);
+    }
+    const reasons = new Map(code?.omitted.map((o) => [o.file, o.reason]));
+    const missing = notCarried(context, code);
+    if (missing.length > 0) {
+      console.log(
+        `    Note: ${missing.length} file(s) this session edited are neither committed nor carried. ` +
+          'Commit and push them, or the receiver resumes without those changes:',
+      );
+      for (const file of missing) {
+        const reason = reasons.get(file);
+        console.log(`      ${file}${reason ? ` (${reason})` : ''}`);
+      }
     }
   }
 

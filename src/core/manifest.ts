@@ -21,6 +21,7 @@
 
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import type { CodePatchSummary } from './codePatch.js';
 import type { HandoffContext } from './handoffContext.js';
 
 export type ArtifactKind =
@@ -73,14 +74,15 @@ export interface ManifestEntry {
   exportedWith?: string;
   /** Commit, edited files and uncommitted edits at export time. Absent before 0.3.1. */
   context?: HandoffContext;
+  /** Uncommitted code in `uncommitted.patch`, and what was left out of it. Absent before 0.4.2. */
+  code?: CodePatchSummary;
 
   // --- Iteration-support fields (added for 0.2.0).
   /**
    * mtime of the local `<sid>.jsonl` source file at export time, in ms
    * since epoch. Used to detect whether the session has changed since
-   * the last export. On import we `utimes()` the destination file back
-   * to this value so this field remains the authoritative equality
-   * signal across the handoff.
+   * the last export. Import records which source mtime a file stands for
+   * (see `importState.ts`) so an untouched import still counts as equal.
    */
   sourceMtimeMs?: number;
   /**

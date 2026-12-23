@@ -85,6 +85,95 @@ export async function hasCommit(dir: string, commit: string): Promise<boolean | 
   }
 }
 
+export type FileDiff =
+  | { kind: 'text'; patch: string }
+  | { kind: 'none' | 'binary' | 'too-large' | 'not UTF-8 text' };
+
+/** Options that keep a patch the same whatever the user's git config says. */
+const PLAIN_DIFF = [
+  '--no-ext-diff',
+  '--no-textconv',
+  '--no-color',
+  '--no-renames',
+  '--src-prefix=a/',
+  '--dst-prefix=b/',
+];
+
+/** One file's uncommitted changes (staged, unstaged or untracked) against HEAD. */
+export async function diffFile(root: string, file: string, maxBytes: number): Promise<FileDiff> {
+  const run = async (args: string[]): Promise<Buffer | undefined> => {
+    try {
+      const { stdout } = await execFileAsync('git', ['--no-optional-locks', ...args], {
+        cwd: root,
+        timeout: 15_000,
+        maxBuffer: maxBytes,
+        encoding: 'buffer',
+      });
+      return stdout;
+    } catch (err) {
+      const e = err as { code?: unknown; stdout?: Buffer };
+      if (e.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return undefined;
+      // `diff --no-index` exits 1 when the files differ, which is the point.
+      if (e.code === 1 && args.includes('--no-index') && e.stdout) return e.stdout;
+      throw err;
+    }
+  };
+
+  let out = await run(['--literal-pathspecs', 'diff', ...PLAIN_DIFF, 'HEAD', '--', file]);
+  if (out !== undefined && out.length === 0) {
+    const tracked = await run(['--literal-pathspecs', 'ls-files', '--', file]);
+    if (tracked === undefined || tracked.length > 0) return { kind: 'none' };
+    out = await run(['diff', ...PLAIN_DIFF, '--no-index', '--', '/dev/null', file]);
+  }
+  if (out === undefined) return { kind: 'too-large' };
+  if (out.length === 0) return { kind: 'none' };
+  const patch = out.toString('utf-8');
+  // Decoding must be lossless, or the patch wouldn't match the file.
+  if (!Buffer.from(patch, 'utf-8').equals(out)) return { kind: 'not UTF-8 text' };
+  if (/^Binary files .* differ$/m.test(patch) && !/^@@ /m.test(patch)) return { kind: 'binary' };
+  return { kind: 'text', patch };
+}
+
+/** How a patch relates to a checkout. */
+export type PatchFit = 'clean' | 'applied' | 'conflict' | 'unknown';
+
+/** Test a patch against the repository at `dir` with `git apply --check`, which changes nothing. */
+export async function checkPatch(
+  dir: string,
+  patchPath: string,
+): Promise<{ root: string | undefined; fit: PatchFit }> {
+  let root: string;
+  try {
+    root = (await git(dir, ['rev-parse', '--show-toplevel'])).trim();
+  } catch {
+    return { root: undefined, fit: 'unknown' };
+  }
+  const applies = async (...flags: string[]): Promise<boolean> => {
+    try {
+      await git(root, ['apply', '--check', ...flags, patchPath]);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (await applies()) return { root, fit: 'clean' };
+  if (await applies('--reverse')) return { root, fit: 'applied' };
+  return { root, fit: 'conflict' };
+}
+
+/** Paths a patch really changes, read from the patch by git. Undefined if git can't parse it. */
+export async function patchedFiles(dir: string, patchPath: string): Promise<string[] | undefined> {
+  try {
+    const out = await git(dir, ['apply', '--numstat', '-z', patchPath]);
+    return out
+      .split('\0')
+      .filter((entry) => entry !== '')
+      .map((entry) => entry.split('\t').slice(2).join('\t'));
+  } catch {
+    return undefined;
+  }
+}
+
 /** `filePath` relative to `root` with forward slashes, or undefined when it lies outside. */
 export function relativeInside(root: string, filePath: string): string | undefined {
   const rel = path.relative(root, filePath);

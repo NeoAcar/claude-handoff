@@ -9,6 +9,7 @@
  */
 
 import type { SessionActivity } from './activity.js';
+import type { CodePatchSummary } from './codePatch.js';
 import type { GitState } from './git.js';
 import { relativeInside } from './git.js';
 
@@ -58,6 +59,12 @@ export function buildHandoffContext(
   };
 }
 
+/** Uncommitted edits the bundle's patch does not carry. */
+export function notCarried(context: HandoffContext, code: CodePatchSummary | undefined): string[] {
+  const carried = new Set(code?.files ?? []);
+  return context.uncommittedEdits.filter((file) => !carried.has(file));
+}
+
 const MAX_LISTED_FILES = 30;
 
 /** The human-readable HANDOFF.md written next to each exported session. */
@@ -66,8 +73,9 @@ export function renderHandoffMarkdown(args: {
   author: string;
   exportedAt: string;
   context: HandoffContext;
+  code?: CodePatchSummary;
 }): string {
-  const { title, author, exportedAt, context: c } = args;
+  const { title, author, exportedAt, context: c, code } = args;
   const lines: string[] = [`# ${title}`, ''];
 
   const where =
@@ -76,7 +84,19 @@ export function renderHandoffMarkdown(args: {
       : '';
   lines.push(`Exported by ${author} on ${exportedAt.slice(0, 10)}${where}.`, '');
 
-  if (c.uncommittedEdits.length > 0) {
+  if (code && code.files.length > 0) {
+    lines.push(
+      '## Uncommitted changes in `uncommitted.patch`',
+      '',
+      'The session edited these files and had not committed them. The patch next to this file',
+      'holds the changes; apply it from the repository root with `git apply`:',
+      '',
+      ...listFiles(code.files),
+      '',
+    );
+  }
+  const missing = notCarried(c, code);
+  if (missing.length > 0) {
     lines.push(
       '## Not in that commit',
       '',
@@ -84,7 +104,7 @@ export function renderHandoffMarkdown(args: {
       'exported. Unless they were committed and pushed separately, a fresh checkout does not',
       'have the changes the conversation talks about:',
       '',
-      ...listFiles(c.uncommittedEdits),
+      ...listFiles(missing),
       '',
     );
   }
@@ -138,6 +158,8 @@ export const LARGE_TRANSCRIPT_BYTES = 1.5 * 1024 * 1024;
  */
 export function receiverWarnings(args: {
   context: HandoffContext | undefined;
+  /** The uncommitted code that came with the bundle, if any. */
+  code?: CodePatchSummary;
   receiverHasCommit: boolean | undefined;
   transcriptBytes: number | undefined;
   /** What resuming loads: the part after the last compaction. Bundles before 0.4.0 lack it. */
@@ -152,12 +174,12 @@ export function receiverWarnings(args: {
         "Pull first, or the session may refer to code you can't see.",
     );
   }
-  if (context && context.uncommittedEdits.length > 0) {
-    const shown = context.uncommittedEdits.slice(0, 5).join(', ');
-    const more =
-      context.uncommittedEdits.length > 5 ? `, +${context.uncommittedEdits.length - 5} more` : '';
+  const missing = context ? notCarried(context, args.code) : [];
+  if (missing.length > 0) {
+    const shown = missing.slice(0, 5).join(', ');
+    const more = missing.length > 5 ? `, +${missing.length - 5} more` : '';
     warnings.push(
-      `On the sender's machine, ${context.uncommittedEdits.length} file(s) the session edited were ` +
+      `On the sender's machine, ${missing.length} file(s) the session edited were ` +
         `not committed (${shown}${more}). Your copies probably lack those changes; ask for them, ` +
         'or tell Claude when you resume.',
     );

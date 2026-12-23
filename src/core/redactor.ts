@@ -240,32 +240,7 @@ export function redactText(text: string, customPatterns: RedactionPattern[] = []
   // after another lets an earlier replacement cut a later pattern's match
   // short — `sk-ant-…<env value>…tail` would lose only its head and middle,
   // and the tail would ship.
-  const spans: Span[] = [];
-  let lowered: string | undefined;
-  allPatterns.forEach((pattern, order) => {
-    if (pattern.literal !== undefined) {
-      if (text.length < pattern.literal.length) return;
-      if (pattern.literalIgnoreCase) {
-        lowered ??= text.toLowerCase();
-        if (!lowered.includes(pattern.literal.toLowerCase())) return;
-      } else if (!text.includes(pattern.literal)) {
-        return;
-      }
-    }
-    if (pattern.prefilter !== undefined && !pattern.prefilter.test(text)) return;
-    const regex = scanner(pattern);
-    regex.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(text)) !== null) {
-      if (match[0].length === 0) {
-        regex.lastIndex++;
-        continue;
-      }
-      // Text that is already a marker (a re-exported session) stays as is.
-      if (EXISTING_MARKER.test(match[0])) continue;
-      spans.push({ start: match.index, end: match.index + match[0].length, pattern, order });
-    }
-  });
+  const spans = findSpans(text, allPatterns);
   if (spans.length === 0) return { text, hits: [] };
 
   // Overlapping matches become one redaction covering their union, labelled
@@ -338,6 +313,56 @@ function scanner(pattern: RedactionPattern): RegExp {
     scanners.set(pattern, regex);
   }
   return regex;
+}
+
+/** Every match of every pattern in `text`, unmerged. */
+function findSpans(text: string, patterns: RedactionPattern[]): Span[] {
+  const spans: Span[] = [];
+  let lowered: string | undefined;
+  patterns.forEach((pattern, order) => {
+    if (pattern.literal !== undefined) {
+      if (text.length < pattern.literal.length) return;
+      if (pattern.literalIgnoreCase) {
+        lowered ??= text.toLowerCase();
+        if (!lowered.includes(pattern.literal.toLowerCase())) return;
+      } else if (!text.includes(pattern.literal)) {
+        return;
+      }
+    }
+    if (pattern.prefilter !== undefined && !pattern.prefilter.test(text)) return;
+    const regex = scanner(pattern);
+    regex.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(text)) !== null) {
+      if (match[0].length === 0) {
+        regex.lastIndex++;
+        continue;
+      }
+      // Text that is already a marker (a re-exported session) stays as is.
+      if (EXISTING_MARKER.test(match[0])) continue;
+      spans.push({ start: match.index, end: match.index + match[0].length, pattern, order });
+    }
+  });
+  return spans;
+}
+
+/**
+ * Names of the patterns that match somewhere in `text`, except those in
+ * `ignore`. For content that can't be redacted in place, such as a patch:
+ * the caller leaves it out instead. Each pattern is asked separately, so
+ * an ignored match (an email) can't hide a secret inside it.
+ */
+export function findSecretKinds(
+  text: string,
+  customPatterns: RedactionPattern[],
+  ignore: ReadonlySet<string>,
+): string[] {
+  const kinds = new Set<string>();
+  for (const pattern of [...customPatterns, ...DEFAULT_PATTERNS]) {
+    if (ignore.has(pattern.name) || kinds.has(pattern.name)) continue;
+    if (findSpans(text, [pattern]).length > 0) kinds.add(pattern.name);
+  }
+  return [...kinds];
 }
 
 interface Span {

@@ -103,7 +103,12 @@ describe('handoff context', () => {
 
     process.env.HOME = aliceHome;
     vi.spyOn(console, 'log').mockImplementation(() => {});
-    await exportCommand(aliceProject, { dryRun: false, noRedact: false, iKnowWhatImDoing: false });
+    await exportCommand(aliceProject, {
+      dryRun: false,
+      noRedact: false,
+      iKnowWhatImDoing: false,
+      includeCode: false,
+    });
 
     const sharedDir = join(aliceProject, '.claude-shared');
     const entry = (await readManifest(sharedDir))!.sessions[0];
