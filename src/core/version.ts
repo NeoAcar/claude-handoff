@@ -16,6 +16,9 @@ export const TOOL_VERSION: string = (require('../../package.json') as { version:
  */
 export const LAST_VERIFIED_CLAUDE_CODE = '2.1.357';
 
+/** The same for Codex, checked with `codex resume`. */
+export const LAST_VERIFIED_CODEX = '0.180.0';
+
 /**
  * Bundles written by a version older than this (or by one that didn't
  * record its version at all) are rewritten on the next export even if
@@ -25,7 +28,7 @@ export const LAST_VERIFIED_CLAUDE_CODE = '2.1.357';
  * stopped recording the sender's absolute project path; 0.3.2 added the
  * account UUID, the dashed store key and labelled secrets seen elsewhere;
  * 0.4.0 added email and public IP addresses; 0.5.0 rewrites every spelling
- * of a Windows path, which used to ship the user name.
+ * of a Windows path, which used to ship the user name, and paths in object keys or before `<`.
  */
 export const REFRESH_BUNDLES_BEFORE = '0.5.0';
 

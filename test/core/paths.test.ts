@@ -409,3 +409,31 @@ describe('path-component boundary safety', () => {
     expect(localToPortable(text, root, home)).toBe(`${PROJECT_ROOT_PLACEHOLDER} is the project`);
   });
 });
+
+describe('where a path ends', () => {
+  const toPortable = (s: string) => localToPortable(s, '/home/alice/app', '/home/alice');
+
+  it('rewrites before any character that cannot continue a file name', () => {
+    for (const after of ['</cwd>', '[0]', '(x)', '{', '”', '…', '.', '. Then', '...', '/a.ts']) {
+      expect(toPortable(`/home/alice/app${after}`)).toBe(`{{PROJECT_ROOT}}${after}`);
+    }
+  });
+
+  it('leaves longer names alone', () => {
+    for (const after of ['-old', '.bak', '_2', 'ş', '@2', '~']) {
+      expect(toPortable(`/home/alice/app${after}`)).toBe(`{{HOME}}/app${after}`);
+    }
+  });
+
+  it('applies to Windows paths too', () => {
+    const windows = (s: string) => localToPortable(s, 'C:\\Users\\a\\app', 'C:\\Users\\a');
+    expect(windows('<cwd>C:\\Users\\a\\app</cwd>')).toBe('<cwd>{{PROJECT_ROOT}}</cwd>');
+    expect(windows('see C:\\Users\\a\\app.')).toBe('see {{PROJECT_ROOT}}.');
+  });
+
+  it('rewrites object keys', () => {
+    expect(deepRewrite({ '/home/alice/app/a.ts': 1 }, toPortable)).toEqual({
+      '{{PROJECT_ROOT}}/a.ts': 1,
+    });
+  });
+});

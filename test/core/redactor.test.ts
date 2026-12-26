@@ -663,3 +663,12 @@ describe('0.4.0 audit: email and IP gaps', () => {
     expect(redactText('a@b.xn--p1ai').text).toBe('[REDACTED:email]');
   });
 });
+
+describe('deepRedact on object keys', () => {
+  it('redacts secrets used as keys and keeps entries apart', () => {
+    const { value, hits } = deepRedact({ 'a@corp.com': 1, 'b@corp.com': 2, plain: 3 });
+    expect(JSON.stringify(value)).not.toContain('corp.com');
+    expect(Object.values(value as object)).toEqual([1, 2, 3]);
+    expect(hits).toHaveLength(2);
+  });
+});

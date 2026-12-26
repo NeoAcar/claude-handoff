@@ -375,8 +375,12 @@ interface Span {
   labelEnd?: number;
 }
 
+const MAX_CLEAN_KEYS = 10_000;
+const cleanKeysByPatterns = new WeakMap<RedactionPattern[], Set<string>>();
+
 /**
- * Recursively redact all string values in a JSON-compatible structure.
+ * Recursively redact all strings in a JSON-compatible structure, object
+ * keys included.
  * Returns the redacted structure and aggregated hits.
  */
 export function deepRedact(
@@ -384,6 +388,27 @@ export function deepRedact(
   customPatterns: RedactionPattern[] = [],
 ): { value: unknown; hits: RedactionHit[] } {
   const allHits: RedactionHit[] = [];
+
+  // The same few field names repeat on every record of a session: scan
+  // each once per set of patterns.
+  let cleanKeys = cleanKeysByPatterns.get(customPatterns);
+  if (cleanKeys === undefined) {
+    cleanKeys = new Set();
+    cleanKeysByPatterns.set(customPatterns, cleanKeys);
+  }
+  const redactKey = (key: string, taken: Record<string, unknown>): string => {
+    if (cleanKeys.has(key)) return key;
+    const { text, hits } = redactText(key, customPatterns);
+    if (hits.length === 0) {
+      if (cleanKeys.size < MAX_CLEAN_KEYS) cleanKeys.add(key);
+      return key;
+    }
+    allHits.push(...hits);
+    // Two secrets can leave the same marker; keep both entries.
+    let unique = text;
+    for (let n = 2; unique in taken; n++) unique = `${text} (${n})`;
+    return unique;
+  };
 
   function walk(v: unknown): unknown {
     if (typeof v === 'string') {
@@ -397,7 +422,7 @@ export function deepRedact(
     if (v !== null && typeof v === 'object') {
       const result: Record<string, unknown> = {};
       for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-        result[k] = walk(val);
+        result[redactKey(k, result)] = walk(val);
       }
       return result;
     }

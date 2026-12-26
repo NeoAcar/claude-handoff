@@ -135,8 +135,8 @@ function storeKey(storeDir: string): string {
  * Replace all occurrences of `from` with `to`, but only when `from` appears
  * at a path-component boundary.
  *
- * A match is at a boundary when it is followed by: end of string, a path
- * separator, whitespace, a quote, or another non-path char. This prevents
+ * A match is at a boundary unless what follows continues the name (see
+ * `NAME_CONTINUES`). This prevents
  * "auth" in /home/user/auth-service from matching the substring "auth" in
  * "authentication" elsewhere in the text.
  */
@@ -193,11 +193,11 @@ function windowsMatcher(dir: string): WindowsMatcher {
       ? `(?<![\\\\/])(?:\\\\{2,16}|//)${first}(?<sep>\\\\{1,8}|/)`
       : `(?:(?<![A-Za-z0-9])${drive}:|(?<![\\w.:/\\\\-])/(?:mnt/)?${drive}(?=/))(?<sep>\\\\{1,8}|/)`;
     const body = rest.join('\\k<sep>');
-    const end = '(?=$|[/\\\\"\'` \\t\\n\\r:;,)\\]}>|&=?!#*])';
+    const end = `(?!${NAME_CONTINUES})`;
     const tail = `(?<tail>(?:\\k<sep>${TEXT_SEGMENT})*(?:\\k<sep>)?)`;
     matcher = {
       hint: parts[parts.length - 1].toLowerCase(),
-      regex: new RegExp(`${heads}${body}${end}${tail}`, 'gi'),
+      regex: new RegExp(`${heads}${body}${end}${tail}`, 'giu'),
     };
     windowsMatchers.set(dir, matcher);
   }
@@ -241,36 +241,14 @@ function replacePlaceholder(text: string, placeholder: string, dir: string): str
 }
 
 /**
- * Characters that can follow a path without being part of it: separators,
- * whitespace, quotes and brackets, shell operators, and the markdown the
- * model writes around paths (`` `/home/alice/app` ``, **bold**). A dot is
- * deliberately not here: `/home/alice/app.bak` is a different path.
+ * What continues a file name, so that the path before it is a different
+ * one: `/home/alice/app-old`, `/home/alice/app.bak`. Everything else ends
+ * the path — quotes, brackets, `</cwd>`, a full stop closing a sentence.
+ * Listing what continues rather than what ends means a character nobody
+ * thought of rewrites a path too many instead of leaking one.
  */
-const PATH_END_CHARS = new Set([
-  '/',
-  '\\',
-  '"',
-  "'",
-  '`',
-  ' ',
-  '\t',
-  '\n',
-  '\r',
-  ':',
-  ';',
-  ',',
-  ')',
-  ']',
-  '}',
-  '>',
-  '|',
-  '&',
-  '=',
-  '?',
-  '!',
-  '#',
-  '*',
-]);
+const NAME_CONTINUES = '[\\p{L}\\p{N}\\p{M}_\\-+@%~$]|\\.[\\p{L}\\p{N}_\\-]';
+const nameContinuesAt = new RegExp(NAME_CONTINUES, 'uy');
 
 function replaceWithBoundaryCheck(text: string, from: string, to: string): string {
   if (!text.includes(from)) return text;
@@ -286,14 +264,14 @@ function replaceWithBoundaryCheck(text: string, from: string, to: string): strin
     }
 
     const afterIdx = idx + from.length;
-    const afterChar = afterIdx < text.length ? text[afterIdx] : '';
 
     // After the path, we expect: end of string, path separator, quote,
     // whitespace, or other delimiter — NOT a continuation of a path component
     // that would make this a substring of a longer path.
     // e.g., /home/user should match in "/home/user/project" (followed by /)
     //       but /home/us should NOT match in "/home/user" (followed by 'e')
-    const isAfterBoundary = afterChar === '' || PATH_END_CHARS.has(afterChar);
+    nameContinuesAt.lastIndex = afterIdx;
+    const isAfterBoundary = !nameContinuesAt.test(text);
 
     if (isAfterBoundary) {
       parts.push(text.slice(searchStart, idx));
@@ -311,7 +289,8 @@ function replaceWithBoundaryCheck(text: string, from: string, to: string): strin
 // --- Deep rewriting for JSONL records ---
 
 /**
- * Recursively rewrite all string values in a JSON-compatible structure.
+ * Recursively rewrite all strings in a JSON-compatible structure, object
+ * keys included: Codex lists changed files as `{"/path/to/file": …}`.
  * Returns a new object (does not mutate the input).
  */
 export function deepRewrite(value: unknown, rewriter: (s: string) => string): unknown {
@@ -324,7 +303,7 @@ export function deepRewrite(value: unknown, rewriter: (s: string) => string): un
   if (value !== null && typeof value === 'object') {
     const result: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      result[k] = deepRewrite(v, rewriter);
+      result[rewriter(k)] = deepRewrite(v, rewriter);
     }
     return result;
   }
