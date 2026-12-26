@@ -6,9 +6,9 @@
 
 import { createReadStream, createWriteStream } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { createInterface } from 'node:readline';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
+import { StringDecoder } from 'node:string_decoder';
 import * as zlib from 'node:zlib';
 import { extractAccountIdentity } from './sanitizeRecord.js';
 import type { AccountIdentity } from './sanitizeRecord.js';
@@ -175,21 +175,31 @@ function openSessionFile(filePath: string): Readable {
   return decompress;
 }
 
-/** The file's lines, one at a time. Read errors are thrown to the caller. */
-async function* readLines(filePath: string): AsyncGenerator<string> {
+/**
+ * The file's lines, one at a time. Only `\n` ends a line: `readline` also
+ * splits at U+2028 and U+2029, which JSON strings may contain as they are,
+ * and a record cut in two there was dropped as malformed.
+ */
+export async function* readLines(filePath: string): AsyncGenerator<string> {
   const input = openSessionFile(filePath);
-  const rl = createInterface({ input, crlfDelay: Infinity });
-  let failure: Error | undefined;
-  input.on('error', (err: Error) => {
-    failure = err;
-    rl.close();
-  });
+  const decoder = new StringDecoder('utf-8');
+  let pending: string[] = []; // pieces of a line longer than one chunk
   try {
-    for await (const line of rl) yield line;
+    for await (const chunk of input) {
+      const lines = decoder.write(chunk as Buffer).split('\n');
+      for (let i = 0; i < lines.length - 1; i++) {
+        pending.push(lines[i]);
+        yield pending.join('');
+        pending = [];
+      }
+      pending.push(lines[lines.length - 1]);
+    }
+    pending.push(decoder.end());
+    const last = pending.join('');
+    if (last !== '') yield last;
   } finally {
     input.destroy();
   }
-  if (failure) throw failure;
 }
 
 /** The first record of a file, without reading further; undefined if it can't be read. */

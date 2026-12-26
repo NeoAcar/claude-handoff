@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { join } from 'node:path';
-import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import {
   streamRecords,
@@ -289,5 +289,20 @@ describe('isContinuationOpening', () => {
       false,
     );
     expect(isContinuationOpening({ type: 'assistant', message: { content: opening } })).toBe(false);
+  });
+});
+
+describe('line splitting', () => {
+  it('keeps a record that holds a Unicode line separator', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'lines-'));
+    try {
+      const file = join(dir, 's.jsonl');
+      const text = `a\u2028b\u2029c ${'ş'.repeat(100_000)}`;
+      await writeFile(file, `{"type":"x","text":${JSON.stringify(text)}}\r\n{"type":"y"}`);
+      const records = await readAllRecords(file);
+      expect(records).toEqual([{ type: 'x', text }, { type: 'y' }]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
