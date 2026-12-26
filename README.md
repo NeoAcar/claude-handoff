@@ -337,8 +337,8 @@ the file without installing it.
   `claude --resume` and `/resume`, not in the app's sidebar.
 - **Platforms.** Tested on Linux and native Windows, including handoffs
   between the two. macOS uses the same paths as Linux and should work,
-  but nobody has reported a run. On Windows, resuming was checked up to
-  the point where Claude Code finds the session.
+  but nobody has reported a run. On Windows, continuing a session was
+  checked with Claude Code 2.1.91 and Codex 0.180.0.
 - **Text about another system stays as written.** Paths are translated
   between Windows and Linux; commands are not. A session full of
   PowerShell still talks PowerShell on Linux. Paths into WSL written

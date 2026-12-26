@@ -405,6 +405,9 @@ works with them carried as they are (after path rewriting and redaction).
 - Store key: same rule as elsewhere, so `C:\Users\a\My Work\app` is
   `C--Users-a-My-Work-app`. `claude --resume <id>` found a session
   imported from Linux under that key.
+- Continuing it works: signed in, the resumed session recalled a codeword
+  and a file's content from the Linux side and named the Windows folder.
+  The same held for a second handoff to another Windows folder.
 - `os.homedir()` reads `USERPROFILE` and ignores `HOME`.
 - Git for Windows checks text out with CRLF by default; `git apply` still
   applies an LF patch to it.
