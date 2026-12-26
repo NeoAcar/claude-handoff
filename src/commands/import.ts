@@ -44,7 +44,12 @@ import {
   readImportState,
   writeImportState,
 } from '../core/importState.js';
-import { findCodexRollout, getCodexSessionsDir, rolloutDestination } from '../core/codexStore.js';
+import {
+  findCodexRollout,
+  getCodexHome,
+  getCodexSessionsDir,
+  rolloutDestination,
+} from '../core/codexStore.js';
 import type { BundleArtifact, ManifestEntry } from '../core/manifest.js';
 
 export interface ImportOptions {
@@ -166,7 +171,8 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
   // {{CLAUDE_STORE}} placeholders in the exported JSONL land on Neo's
   // local Claude store path rather than Alice's.
   const rewriteForClaude = (s: string) => portableToLocal(s, projectRoot, localHome, slugDir);
-  const rewriteForCodex = (s: string) => portableToLocal(s, projectRoot, localHome);
+  const rewriteForCodex = (s: string) =>
+    portableToLocal(s, projectRoot, localHome, undefined, getCodexHome());
 
   for (const entry of entries) {
     const sessionId = entry.sessionId;

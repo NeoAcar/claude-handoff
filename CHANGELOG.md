@@ -31,6 +31,11 @@ All notable changes to `@neoacar/claude-handoff`. The format follows
 - Paths are rewritten before any character that can't continue a file
   name. `<cwd>/home/you/app</cwd>`, `/home/you/app[0]` and a path ending
   a sentence used to keep the sender's path.
+- Paths are also rewritten in URLs (`file:///home/you/My%20App`), right
+  after an escaped line break or a terminal colour code on Windows, and,
+  for Codex, under a `CODEX_HOME` outside the home directory.
+- A record holding U+2028 or U+2029 was split in two and dropped with a
+  "malformed line" warning, on export and import.
 - Paths and secrets in JSON object keys are rewritten and redacted, not
   only those in values.
 - Import shows a session's title with the local path instead of

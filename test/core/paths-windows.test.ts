@@ -129,3 +129,26 @@ describe('helpers', () => {
     expect(shellQuote('C:\\Users\\Neo A\\x.patch')).toBe('"C:/Users/Neo A/x.patch"');
   });
 });
+
+describe('after an escaped line break', () => {
+  it('still sees the path', () => {
+    const out = (s: string) =>
+      localToPortable(s, 'C:\\Users\\a\\app', 'C:\\Users\\a', 'C:\\s\\C--Users-a-app');
+    expect(out(String.raw`Name\r\nC:\\Users\\a\\Desktop\r\n/c/Users/a/app`)).toBe(
+      String.raw`Name\r\n{{HOME}}/Desktop\r\n{{PROJECT_ROOT}}`,
+    );
+    expect(out(String.raw`x\nC--Users-a-app`)).toBe(String.raw`x\n{{CLAUDE_STORE_KEY}}`);
+    expect(localToPortable(String.raw`x\n-home-al-app`, '/p', '/h', '/s/-home-al-app')).toBe(
+      String.raw`x\n{{CLAUDE_STORE_KEY}}`,
+    );
+  });
+
+  it('sees it after a colour code, and in a file URL from WSL', () => {
+    const out = (s: string) => localToPortable(s, 'C:\\Users\\a\\app', 'C:\\Users\\a');
+    expect(out('\u001b[2mC:\\Users\\a\\x\u001b[?25hC:/Users/a')).toBe(
+      '\u001b[2m{{HOME}}/x\u001b[?25h{{HOME}}',
+    );
+    expect(out('file:///mnt/c/users/a/x')).toBe('file://{{HOME}}/x');
+    expect(out('https://x.org/c/Users/a')).toBe('https://x.org/c/Users/a');
+  });
+});

@@ -29,7 +29,7 @@ export interface SessionTool {
   /** Where `listSessions` looked, for messages. */
   describeStore(projectRoot: string): Promise<string>;
   /** Sessions `listSessions` left out that the user may be looking for. */
-  leftOut(projectRoot: string): Promise<string[]>;
+  leftOut(projectRoot: string): Promise<Array<{ id: string; note: string }>>;
   extractMeta(file: string, options?: ExtractMetaOptions): Promise<SessionMeta>;
   /** Files that belong to a session besides its transcript. */
   sidecars(file: string): Promise<SourceArtifact[]>;
@@ -56,9 +56,12 @@ export const codexTool: SessionTool = {
   listSessions: async (projectRoot) => (await listCodexProjectSessions(projectRoot)).files,
   describeStore: async () => getCodexSessionsDir(),
   leftOut: async (projectRoot) =>
-    (await listCodexProjectSessions(projectRoot)).forks.map(
-      (id) => `${id} was forked from another Codex session and can't be exported on its own yet`,
-    ),
+    (await listCodexProjectSessions(projectRoot)).forks.map((id) => ({
+      id,
+      note:
+        `${id} was forked from another Codex session. Its file holds only what came after ` +
+        "the fork, so it can't be exported on its own yet.",
+    })),
   extractMeta: async (file, options) => {
     const meta = await extractCodexMeta(file, options);
     const threadName = (await readThreadNames()).get(meta.sessionId);

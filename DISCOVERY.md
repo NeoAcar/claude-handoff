@@ -430,8 +430,10 @@ From 42 rollouts on Linux and 108 on Windows, written by 0.118–0.180.
   Without them, listing and resuming still work.
 - Resuming sends the full history to the model from the rollout, also
   after the file was replaced by a longer one.
-- Checked offline against a stand-in for the Responses API. Whether
-  OpenAI accepts another account's ciphertext was not tried.
+- Checked offline against a stand-in for the Responses API, and live on
+  Windows between two ChatGPT accounts: the receiver recalled facts from
+  before the handoff and from before a compaction, and sent it back.
+  Whether OpenAI accepts another account's ciphertext was not tried.
 
 ## Flags / Deviations from SPEC
 

@@ -31,6 +31,13 @@ export const CLAUDE_STORE_PLACEHOLDER = '{{CLAUDE_STORE}}';
  */
 export const CLAUDE_STORE_KEY_PLACEHOLDER = '{{CLAUDE_STORE_KEY}}';
 
+/**
+ * Codex's own directory (`~/.codex`, or wherever `CODEX_HOME` points).
+ * Its rollouts name skills and plugins in there, and it need not be
+ * inside HOME.
+ */
+export const CODEX_HOME_PLACEHOLDER = '{{CODEX_HOME}}';
+
 // --- Path rewriting ---
 
 /**
@@ -42,7 +49,9 @@ export const CLAUDE_STORE_KEY_PLACEHOLDER = '{{CLAUDE_STORE_KEY}}';
  *   2. The store directory's name wherever else it appears as a path
  *      component (scratchpad and task directories under /tmp).
  *   3. The project root, which itself often sits inside HOME.
- *   4. HOME.
+ *   4. Codex's home, if given: often inside HOME, and its worktrees can
+ *      hold the project.
+ *   5. HOME.
  *
  * Only replaces at path-component boundaries to avoid substring disasters
  * (e.g., a project named "auth" must not rewrite the word "auth" in code).
@@ -52,6 +61,7 @@ export function localToPortable(
   localRoot: string,
   localHome: string,
   localStoreDir?: string,
+  localCodexHome?: string,
 ): string {
   let result = text;
   if (localStoreDir) {
@@ -60,6 +70,7 @@ export function localToPortable(
     if (isDistinctiveKey(key)) result = replaceToken(result, key, CLAUDE_STORE_KEY_PLACEHOLDER);
   }
   result = replacePathPrefix(result, localRoot, PROJECT_ROOT_PLACEHOLDER);
+  if (localCodexHome) result = replacePathPrefix(result, localCodexHome, CODEX_HOME_PLACEHOLDER);
   result = replacePathPrefix(result, localHome, HOME_PLACEHOLDER);
   return result;
 }
@@ -76,9 +87,11 @@ export function portableToLocal(
   localRoot: string,
   localHome: string,
   localStoreDir?: string,
+  localCodexHome?: string,
 ): string {
   let result = text;
   result = replacePlaceholder(result, PROJECT_ROOT_PLACEHOLDER, localRoot);
+  if (localCodexHome) result = replacePlaceholder(result, CODEX_HOME_PLACEHOLDER, localCodexHome);
   result = replacePlaceholder(result, HOME_PLACEHOLDER, localHome);
   if (localStoreDir) {
     result = replacePlaceholder(result, CLAUDE_STORE_PLACEHOLDER, localStoreDir);
@@ -89,6 +102,14 @@ export function portableToLocal(
 }
 
 /**
+ * Ends in a letter that is not part of what follows: an escaped line break
+ * or tab, as in command output quoted inside JSON (`Name\\r\\nC:\\Users\\a`),
+ * or a terminal colour code (`ESC[2mC:\\Users\\a`).
+ */
+const AFTER_ESCAPE = '(?<=\\\\[nrt]|\\[[\\d;?]*[A-Za-z])';
+const endsInEscape = /(?:\\[nrt]|\[[\d;?]*[A-Za-z])$/;
+
+/**
  * Replace `token` wherever it is not glued to letters or digits on either
  * side. Used for the store key, which shows up as a path component, as a
  * bare JSON value, and as the start of related keys (worktrees append
@@ -97,7 +118,10 @@ export function portableToLocal(
 function replaceToken(text: string, token: string, to: string): string {
   if (/^[A-Za-z]--/.test(token)) {
     // A Windows key: some clients write the drive letter in lower case.
-    const regex = new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(token)}(?![A-Za-z0-9])`, 'gi');
+    const regex = new RegExp(
+      `(?:(?<![A-Za-z0-9])|${AFTER_ESCAPE})${escapeRegExp(token)}(?![A-Za-z0-9])`,
+      'gi',
+    );
     return text.replace(regex, () => to);
   }
   if (!text.includes(token)) return text;
@@ -107,7 +131,8 @@ function replaceToken(text: string, token: string, to: string): string {
   for (let idx = text.indexOf(token); idx !== -1; idx = text.indexOf(token, idx + 1)) {
     if (idx < cursor) continue;
     const end = idx + token.length;
-    if (isWordChar(text[idx - 1]) || isWordChar(text[end])) continue;
+    const escaped = endsInEscape.test(text.slice(Math.max(0, idx - 16), idx));
+    if ((isWordChar(text[idx - 1]) && !escaped) || isWordChar(text[end])) continue;
     parts.push(text.slice(cursor, idx), to);
     cursor = end;
   }
@@ -142,8 +167,56 @@ function storeKey(storeDir: string): string {
  */
 function replacePathPrefix(text: string, from: string, to: string): string {
   if (!from || from.length === 0) return text;
-  if (isWindowsPath(from)) return replaceWindowsPath(text, from, to);
-  return replaceWithBoundaryCheck(text, from, to);
+  const replaced = isWindowsPath(from)
+    ? replaceWindowsPath(text, from, to)
+    : replaceWithBoundaryCheck(text, from, to);
+  return replaceEncodedPath(replaced, from, to);
+}
+
+// --- URLs ---
+
+const encodedMatchers = new Map<string, RegExp>();
+
+/**
+ * The directory as it appears in a URL: `file:///home/a/My%20App`, or
+ * `file:///c%3A/Users/a`. Which characters get escaped differs between
+ * programs, so each may be escaped or not.
+ */
+function replaceEncodedPath(text: string, dir: string, to: string): string {
+  if (!text.includes('%') || dir.startsWith('\\\\')) return text;
+  let regex = encodedMatchers.get(dir);
+  if (regex === undefined) {
+    const body = [...dir.replace(/\\/g, '/')]
+      .map((ch) => {
+        if (/[A-Za-z0-9/]/.test(ch)) return ch;
+        const bytes = [...Buffer.from(ch, 'utf-8')].map((b) => {
+          const hex = b.toString(16).padStart(2, '0');
+          return `%(?:${hex}|${hex.toUpperCase()})`;
+        });
+        return `(?:${escapeRegExp(ch)}|${bytes.join('')})`;
+      })
+      .join('');
+    const windows = isWindowsPath(dir);
+    const start = windows ? `(?:(?<![A-Za-z0-9])|${AFTER_ESCAPE})` : '';
+    regex = new RegExp(`${start}${body}(?!${NAME_CONTINUES})`, windows ? 'giu' : 'gu');
+    encodedMatchers.set(dir, regex);
+  }
+  return text.replace(regex, () => to);
+}
+
+/** `file://` in front of a placeholder, with however many slashes the sender's system used. */
+const FILE_URL = 'file:///?(?=\\{\\{)';
+
+/** Put a directory into `file://` URLs, escaped, so they stay valid URLs. */
+function replaceInFileUrls(text: string, placeholder: string, dir: string): string {
+  if (!text.includes(`/${placeholder}`)) return text;
+  const slashed = dir.replace(/\\/g, '/');
+  const encoded = slashed
+    .split('/')
+    .map((part) => encodeURIComponent(part).replace(/^([A-Za-z])%3A$/, '$1:'))
+    .join('/');
+  const url = `file://${encoded.startsWith('/') ? '' : '/'}${encoded}`;
+  return text.replace(new RegExp(FILE_URL + escapeRegExp(placeholder), 'g'), () => url);
 }
 
 // --- Windows ---
@@ -191,7 +264,7 @@ function windowsMatcher(dir: string): WindowsMatcher {
     const drive = unc ? '' : parts[0][0];
     const heads = unc
       ? `(?<![\\\\/])(?:\\\\{2,16}|//)${first}(?<sep>\\\\{1,8}|/)`
-      : `(?:(?<![A-Za-z0-9])${drive}:|(?<![\\w.:/\\\\-])/(?:mnt/)?${drive}(?=/))(?<sep>\\\\{1,8}|/)`;
+      : `(?:(?:(?<![A-Za-z0-9])|${AFTER_ESCAPE})${drive}:|(?:(?<![\\w.:/\\\\-])|${AFTER_ESCAPE}|(?<=file://))/(?:mnt/)?${drive}(?=/))(?<sep>\\\\{1,8}|/)`;
     const body = rest.join('\\k<sep>');
     const end = `(?!${NAME_CONTINUES})`;
     const tail = `(?<tail>(?:\\k<sep>${TEXT_SEGMENT})*(?:\\k<sep>)?)`;
@@ -230,7 +303,8 @@ function replaceWindowsPath(text: string, dir: string, to: string): string {
  * slashes, which Windows accepts, Git Bash needs, and embedded JSON can
  * hold without escaping.
  */
-function replacePlaceholder(text: string, placeholder: string, dir: string): string {
+function replacePlaceholder(input: string, placeholder: string, dir: string): string {
+  const text = replaceInFileUrls(input, placeholder, dir);
   if (!isWindowsPath(dir)) return replacePathPrefix(text, placeholder, dir);
   if (!text.includes(placeholder)) return text;
   if (text.startsWith(placeholder)) {

@@ -437,3 +437,43 @@ describe('where a path ends', () => {
     });
   });
 });
+
+describe('paths in URLs', () => {
+  const linux = ['/home/ali/My App ş', '/home/ali'] as const;
+  const windows = ['C:\\Users\\Ali\\My App ş', 'C:\\Users\\Ali'] as const;
+
+  it('recognises escaped paths, whatever was escaped', () => {
+    for (const url of ['/home/ali/My%20App%20%C5%9F/a.ts', '/home/ali/My%20App%20%c5%9f/a.ts']) {
+      expect(localToPortable(`file://${url}`, ...linux)).toBe('file://{{PROJECT_ROOT}}/a.ts');
+    }
+    for (const url of ['C:/Users/Ali/My%20App%20%C5%9F/a.ts', 'c%3A/Users/Ali/My%20App%20ş/a.ts']) {
+      expect(localToPortable(`file:///${url}`, ...windows)).toBe('file:///{{PROJECT_ROOT}}/a.ts');
+    }
+    expect(localToPortable('file:///c%3A/Users/Ali/x', ...windows)).toBe('file:///{{HOME}}/x');
+  });
+
+  it('does not stop inside a longer escaped name', () => {
+    expect(localToPortable('file:///home/ali/My%20App%20%C5%9F%20old', ...linux)).toBe(
+      'file://{{HOME}}/My%20App%20%C5%9F%20old',
+    );
+  });
+
+  it('writes a valid URL on either system', () => {
+    for (const url of ['file://{{PROJECT_ROOT}}/a.ts', 'file:///{{PROJECT_ROOT}}/a.ts']) {
+      expect(portableToLocal(url, ...linux)).toBe('file:///home/ali/My%20App%20%C5%9F/a.ts');
+      expect(portableToLocal(url, ...windows)).toBe('file:///C:/Users/Ali/My%20App%20%C5%9F/a.ts');
+    }
+  });
+});
+
+describe('the Codex home', () => {
+  it('has its own placeholder, after the project', () => {
+    const out = (s: string) =>
+      localToPortable(s, '/data/cx/worktrees/a', '/home/a', undefined, '/data/cx');
+    expect(out('/data/cx/skills/x')).toBe('{{CODEX_HOME}}/skills/x');
+    expect(out('/data/cx/worktrees/a/f')).toBe('{{PROJECT_ROOT}}/f');
+    expect(
+      portableToLocal('{{CODEX_HOME}}/skills/x', '/p', '/home/n', undefined, '/home/n/.codex'),
+    ).toBe('/home/n/.codex/skills/x');
+  });
+});

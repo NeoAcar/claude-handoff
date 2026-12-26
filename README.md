@@ -451,8 +451,8 @@ a teammate (or you, on another machine) can `/resume` it there with the
 original machine switched off. Last verified end-to-end (export →
 import → `claude --resume`) against Claude Code 2.1.357.
 `claude-handoff doctor` tells you if your Claude Code is newer than that.
-For Codex, 0.180.0 was checked by resuming imported sessions against a
-local stand-in for the API.
+For Codex, 0.180.0 was checked on Windows between two different accounts,
+there and back, including a compacted session.
 
 ## Related discussions
 

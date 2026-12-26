@@ -21,7 +21,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { localToPortable, deepRewrite } from '../core/paths.js';
 import { findExistingMemoryDir, findProjectStoreDir, listMemoryFiles } from '../core/store.js';
-import { rolloutBaseName } from '../core/codexStore.js';
+import { getCodexHome, rolloutBaseName } from '../core/codexStore.js';
 import { claudeTool, codexTool } from '../core/sessionTool.js';
 import type { ToolId } from '../core/sessionTool.js';
 import {
@@ -153,7 +153,7 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
   if (sessionFiles.length === 0) {
     console.log(`No ${tool.name} sessions found for this project.`);
     console.log(`Looked in: ${await tool.describeStore(projectRoot)}`);
-    for (const note of await tool.leftOut(projectRoot)) console.log(`  ${note}`);
+    for (const { note } of await tool.leftOut(projectRoot)) console.log(`  ${note}`);
     if (tool.id === 'claude') await hintCodexSessions(projectRoot);
     return 0;
   }
@@ -199,7 +199,10 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
       ),
     );
     if (sessionFiles.length === 0) {
-      throw new Error(`No session matching "${options.session}" found.`);
+      const leftOut = (await tool.leftOut(projectRoot)).find((l) =>
+        l.id.startsWith(options.session!),
+      );
+      throw new Error(leftOut?.note ?? `No session matching "${options.session}" found.`);
     }
   }
 
@@ -229,6 +232,11 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
     sessionFiles = sessionFiles.slice(0, options.last);
   }
 
+  // Everything was asked for, or is about to be listed: say what can't come.
+  if (!options.session && !options.last && !options.since) {
+    for (const { note } of await tool.leftOut(projectRoot)) console.log(`Left out: ${note}`);
+  }
+
   // Get author name
   const author = options.author ?? (await getGitUserName()) ?? os.userInfo().username;
 
@@ -236,8 +244,9 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
   // references that point into ~/.claude/projects/<key>/... (memory
   // files, subagent sidecars, `writtenPaths` entries) survive the
   // Alice→Neo key change by round-tripping through {{CLAUDE_STORE}}.
+  const codexHome = tool.id === 'codex' ? getCodexHome() : undefined;
   const rewriteString = (s: string) =>
-    localToPortable(s, projectRoot, localHome, storeDir ?? undefined);
+    localToPortable(s, projectRoot, localHome, storeDir ?? undefined, codexHome);
 
   // Secret values this machine already knows: the project's .env files
   // and secret-named environment variables. Matched literally, so they

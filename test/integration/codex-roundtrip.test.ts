@@ -185,4 +185,20 @@ describe('Codex round-trip', () => {
     neo.be();
     await expect(importCommand(neo.project, importOptions)).rejects.toThrow(/Refusing to import/);
   });
+
+  it('says why a forked session can’t be exported', async () => {
+    const alice = await person('alice');
+    await seed(alice);
+    alice.be();
+    const fork = SID.replace(/1$/, '2');
+    await writeFile(
+      join(alice.home, '.codex', 'sessions', '2026', '12', '26', NAME.replace(SID, fork)),
+      line('session_meta', { id: fork, cwd: alice.project, source: 'cli', history_base: {} }, 0),
+    );
+    await expect(exportCommand(alice.project, { ...exportOptions, session: fork })).rejects.toThrow(
+      /forked/,
+    );
+    expect(await exportCommand(alice.project, exportOptions)).toBe(1);
+    expect(log.join('\n')).toContain(`Left out: ${fork}`);
+  });
 });
