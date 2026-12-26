@@ -14,7 +14,7 @@ export const TOOL_VERSION: string = (require('../../package.json') as { version:
  * round-trip was checked against. The session format is undocumented, so
  * anything newer is unverified rather than known-broken.
  */
-export const LAST_VERIFIED_CLAUDE_CODE = '2.1.357';
+export const LAST_VERIFIED_CLAUDE_CODE = '2.1.358';
 
 /** The same for Codex, checked with `codex resume`. */
 export const LAST_VERIFIED_CODEX = '0.180.0';

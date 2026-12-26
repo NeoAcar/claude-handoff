@@ -400,6 +400,19 @@ works with them carried as they are (after path rewriting and redaction).
   passed: the resumed session recalled earlier context and used the new
   project path.
 
+### Checked again on Claude Code 2.1.358 (December 2026)
+
+- Full round trip passed: the resumed session recalled a codeword and an
+  edit, named the new path, and the uncommitted patch applied. Without
+  `--allow-account-switch`, resuming is refused as before.
+- Record types not listed above: `api-request-route` (provider and kind of
+  credential), `atis-latch`, `cost-state` (token and cost totals),
+  `call-started` (a tool call's full input, repeated), and the attachments
+  `remote_session_change` (commit and PR attribution text, session URL),
+  `deferred_tools_record` and `prompt_snapshot` (the system prompt). They
+  pass through path rewriting and redaction like every other record; the
+  test bundle held no local path, email or account ID.
+
 ### Windows (checked December 2026, Claude Code 2.1.91 on Windows 11)
 
 - Store key: same rule as elsewhere, so `C:\Users\a\My Work\app` is
