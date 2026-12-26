@@ -20,17 +20,11 @@ import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { localToPortable, deepRewrite } from '../core/paths.js';
+import { findExistingMemoryDir, findProjectStoreDir, listMemoryFiles } from '../core/store.js';
+import { rolloutBaseName } from '../core/codexStore.js';
+import { claudeTool, codexTool } from '../core/sessionTool.js';
+import type { ToolId } from '../core/sessionTool.js';
 import {
-  collectSessionArtifacts,
-  findExistingMemoryDir,
-  findProjectStoreDir,
-  getClaudeProjectsDir,
-  listMemoryFiles,
-  listProjectSessionFiles,
-} from '../core/store.js';
-import type { SourceArtifact } from '../core/store.js';
-import {
-  extractSessionMeta,
   learnSecretsFromFile,
   fullSessionTitle,
   sessionTitle,
@@ -39,7 +33,7 @@ import {
 } from '../core/session.js';
 import { truncateTitle } from '../core/title.js';
 import type { SessionMeta, SessionRecord } from '../core/session.js';
-import { identityRedactionPatterns, stripThinkingSignatures } from '../core/sanitizeRecord.js';
+import { identityRedactionPatterns } from '../core/sanitizeRecord.js';
 import {
   deepRedact,
   learnedRedactionPatterns,
@@ -60,6 +54,8 @@ import type { BundleArtifact, ManifestEntry, MemoryArtifact } from '../core/mani
 import { isOlderVersion, REFRESH_BUNDLES_BEFORE, TOOL_VERSION } from '../core/version.js';
 
 export interface ExportOptions {
+  /** Whose sessions to export. Default: Claude Code. */
+  tool?: ToolId;
   dryRun: boolean;
   noRedact: boolean;
   iKnowWhatImDoing: boolean;
@@ -143,21 +139,22 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
   }
 
   const localHome = os.homedir();
-  const storeDir = await findProjectStoreDir(projectRoot);
+  const tool = options.tool === 'codex' ? codexTool : claudeTool;
+  const storeDir = tool.id === 'claude' ? await findProjectStoreDir(projectRoot) : null;
   const sharedDir = options.sharedDir ?? path.join(projectRoot, '.claude-shared');
   const staged = options.sharedDir !== undefined;
   const sessionsDir = path.join(sharedDir, 'sessions');
   const localDir = path.join(projectRoot, '.claude-handoff');
-  const includeMemory = options.includeMemory ?? true;
+  const includeMemory = tool.id === 'claude' && (options.includeMemory ?? true);
   const includeCode = options.includeCode ?? true;
 
   // Find session files
-  let sessionFiles = await listProjectSessionFiles(projectRoot);
+  let sessionFiles = await tool.listSessions(projectRoot);
   if (sessionFiles.length === 0) {
-    console.log('No Claude Code sessions found for this project.');
-    console.log(
-      `Looked in: ${storeDir ?? path.join(getClaudeProjectsDir(), '<no matching project store>')}`,
-    );
+    console.log(`No ${tool.name} sessions found for this project.`);
+    console.log(`Looked in: ${await tool.describeStore(projectRoot)}`);
+    for (const note of await tool.leftOut(projectRoot)) console.log(`  ${note}`);
+    if (tool.id === 'claude') await hintCodexSessions(projectRoot);
     return 0;
   }
 
@@ -169,7 +166,7 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
   const metaByFile = new Map<string, SessionMeta>();
   const identityPatterns: RedactionPattern[] = [];
   for (const f of sessionFiles) {
-    const meta = await extractSessionMeta(f, { learnSecrets: !options.noRedact });
+    const meta = await tool.extractMeta(f, { learnSecrets: !options.noRedact });
     metaByFile.set(f, meta);
     for (const pattern of identityRedactionPatterns(meta.identity)) {
       if (!identityPatterns.some((p) => p.regex.source === pattern.regex.source)) {
@@ -185,7 +182,7 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
   const learned = [...metaByFile.values()].flatMap((m) => m.learnedSecrets ?? []);
   if (!options.noRedact) {
     for (const f of metaByFile.keys()) {
-      for (const sidecar of await collectSessionArtifacts(f)) {
+      for (const sidecar of await tool.sidecars(f)) {
         learned.push(...(await learnSecretsFromFile(sidecar.sourcePath)));
       }
     }
@@ -197,7 +194,7 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
     sessionFiles = sessionFiles.filter((f) =>
       matchesSessionSelector(
         options.session!,
-        path.basename(f, '.jsonl'),
+        tool.id === 'claude' ? path.basename(f, '.jsonl') : metaByFile.get(f)!.sessionId,
         sessionTitle(metaByFile.get(f)!),
       ),
     );
@@ -277,7 +274,7 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
     if (!options.noRedact) {
       title = redactText(title, [...envPatterns, ...learnedPatterns, ...identityPatterns]).text;
     }
-    const sidecars = await collectSessionArtifacts(f);
+    const sidecars = await tool.sidecars(f);
     const sidecarNote = sidecars.length > 0 ? ` + ${sidecars.length} sidecar(s)` : '';
     // Sessions that continue one another after a compaction share a title;
     // the age, the ID and this note tell them apart.
@@ -313,7 +310,9 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
     );
     for (const f of sessionFiles) {
       const { title, detail } = await describe(f);
-      console.log(`  ${path.basename(f)} — ${title} (${detail})`);
+      console.log(
+        `  ${tool.id === 'claude' ? path.basename(f) : metaByFile.get(f)!.sessionId} — ${title} (${detail})`,
+      );
     }
     if (!nothingChosen && includeMemory) {
       const memoryFiles = await listMemoryFiles(projectRoot);
@@ -345,6 +344,8 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
       console.log('  claude-handoff export "<words from the title>"');
       console.log('  claude-handoff export -n 1      # the most recent session');
       console.log('  claude-handoff export --all');
+      if (tool.id === 'codex') console.log('  (with --codex, like this one)');
+      else await hintCodexSessions(projectRoot);
     } else {
       console.log('\nRun without --dry-run to export.');
     }
@@ -474,8 +475,10 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
     // --- Main transcript ---
     const mainBundlePath = 'main.jsonl';
     const mainDest = path.join(bundleDir, mainBundlePath);
+    const sanitizeMain = tool.sanitizer(options.keepSignatures === true);
     const mainTransform = await transformSession(sessionFile, mainDest, (record) => {
-      const sanitized = options.keepSignatures ? record : stripThinkingSignatures(record);
+      const sanitized = sanitizeMain(record);
+      if (sanitized === null) return null;
       let rewritten = deepRewrite(sanitized, rewriteString) as SessionRecord;
       if (!options.noRedact) {
         const { value, hits } = deepRedact(rewritten, sessionPatterns);
@@ -494,14 +497,14 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
       recordCount: mainTransform.count,
       redactionHits: sessionHits.length - mainRedactionHitsBefore,
       bytes: mainSize,
-      resumeBytes: mainTransform.resumeBytes,
+      ...(tool.id === 'claude' ? { resumeBytes: mainTransform.resumeBytes } : {}),
     });
     result.totalMalformed += mainTransform.stats.malformedLines;
     result.totalRecovered += mainTransform.stats.recoveredLines;
     result.totalSkipped += mainTransform.stats.skippedLines;
 
     // --- Sidecars (subagents, remote-agents, session-memory, tool-results) ---
-    const sidecarSources = await collectSessionArtifacts(sessionFile);
+    const sidecarSources = await tool.sidecars(sessionFile);
     for (const src of sidecarSources) {
       const bundlePath = src.relativePath;
       const dest = path.join(bundleDir, bundlePath);
@@ -530,8 +533,10 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
         });
       } else if (bundlePath.endsWith('.jsonl')) {
         const hitsBefore = sessionHits.length;
+        const sanitizeSide = tool.sanitizer(options.keepSignatures === true);
         const sideTransform = await transformSession(src.sourcePath, dest, (record) => {
-          const sanitized = options.keepSignatures ? record : stripThinkingSignatures(record);
+          const sanitized = sanitizeSide(record);
+          if (sanitized === null) return null;
           let rewritten = deepRewrite(sanitized, rewriteString) as SessionRecord;
           if (!options.noRedact) {
             const { value, hits } = deepRedact(rewritten, sessionPatterns);
@@ -644,6 +649,9 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
     // --- Manifest entry ---
     const entry: ManifestEntry = {
       sessionId,
+      ...(tool.id === 'codex'
+        ? { tool: 'codex' as const, rolloutName: rolloutBaseName(sessionFile) }
+        : {}),
       author,
       exportedAt: metadataPayload.exportedAt,
       title,
@@ -770,6 +778,14 @@ export async function exportCommand(projectRoot: string, options: ExportOptions)
   }
   if (!staged) console.log('Before committing, run: git diff .claude-shared/');
   return result.exported.length;
+}
+
+/** A project may only have Codex sessions, or both; say how to get at them. */
+async function hintCodexSessions(projectRoot: string): Promise<void> {
+  const count = (await codexTool.listSessions(projectRoot)).length;
+  if (count > 0) {
+    console.log(`\nThis project also has ${count} Codex session(s): claude-handoff export --codex`);
+  }
 }
 
 // --- Artifact transform helpers (buffered — for small text files) ---

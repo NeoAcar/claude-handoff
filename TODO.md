@@ -24,7 +24,19 @@ ranges that shipped them; git history has the details.
       records. Reported working in another tool (anthropics/claude-code#31992).
       Small gain for most handoffs; do it if someone asks.
 
+- [ ] **Forked Codex sessions.** A fork's rollout has a `history_base`
+      pointing into its parent's file by thread, ordinal and byte offset,
+      and holds only what came after. Export names them and stops. Doing
+      it means carrying the parent up to that point.
+
+- [ ] **Gemini CLI.** Format is documented in a report; nobody has asked.
+      A third tool goes into `src/core/sessionTool.ts`.
+
 ### Known limits, not planned
+
+- Codex, display only: after import replaces a session Codex had already
+  opened, its history view can still show a turn from the replaced copy.
+  The model gets the new history.
 
 - Paths into WSL written from Windows (`\\wsl$\Ubuntu\home\…`) are not
   rewritten.

@@ -44,6 +44,7 @@ import {
   readImportState,
   writeImportState,
 } from '../core/importState.js';
+import { findCodexRollout, getCodexSessionsDir, rolloutDestination } from '../core/codexStore.js';
 import type { BundleArtifact, ManifestEntry } from '../core/manifest.js';
 
 export interface ImportOptions {
@@ -102,7 +103,15 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
   // The manifest was written on another machine and may arrive in a file
   // from anyone. Its session IDs and paths become filesystem paths under
   // ~/.claude, so nothing proceeds unless every one of them stays put.
+  const codexPaths = new Map<string, string>();
   for (const entry of entries) {
+    if (entry.tool === 'codex') {
+      codexPaths.set(
+        entry.sessionId,
+        (await findCodexRollout(entry.sessionId)) ??
+          rolloutDestination(entry.rolloutName ?? '', entry.sessionId),
+      );
+    }
     if (!SAFE_SESSION_ID.test(entry.sessionId)) {
       throw new Error(
         `Refusing to import: ${JSON.stringify(entry.sessionId)} is not a valid session ID.`,
@@ -126,7 +135,11 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
 
   // Dry-run mode
   if (options.dryRun) {
-    console.log(`Would import ${entries.length} session(s) into:\n  ${slugDir}\n`);
+    const targets = [
+      ...(entries.some((e) => e.tool === undefined) ? [slugDir] : []),
+      ...(codexPaths.size > 0 ? [getCodexSessionsDir()] : []),
+    ];
+    console.log(`Would import ${entries.length} session(s) into:\n  ${targets.join('\n  ')}\n`);
     for (const e of entries) {
       const sidecars = e.artifacts.filter((a) => a.kind !== 'transcript').length;
       const title = e.title ?? '(untitled)';
@@ -137,7 +150,7 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
     return;
   }
 
-  await mkdir(slugDir, { recursive: true });
+  if (codexPaths.size < entries.length) await mkdir(slugDir, { recursive: true });
   const importState = await readImportState();
   let importStateChanged = false;
 
@@ -145,17 +158,23 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
   // locally, unless --overwrite is set. `--force`-style merge is future work.
   let importedCount = 0;
   const importedIds: string[] = [];
+  const importedCodexIds: string[] = [];
   let skippedCount = 0;
   let overwrittenCount = 0;
 
   // Pass the destination store dir into the rewriter so any
   // {{CLAUDE_STORE}} placeholders in the exported JSONL land on Neo's
   // local Claude store path rather than Alice's.
-  const rewriteString = (s: string) => portableToLocal(s, projectRoot, localHome, slugDir);
+  const rewriteForClaude = (s: string) => portableToLocal(s, projectRoot, localHome, slugDir);
+  const rewriteForCodex = (s: string) => portableToLocal(s, projectRoot, localHome);
 
   for (const entry of entries) {
     const sessionId = entry.sessionId;
-    const localMainPath = path.join(slugDir, `${sessionId}.jsonl`);
+    const isCodex = entry.tool === 'codex';
+    const rewriteString = isCodex ? rewriteForCodex : rewriteForClaude;
+    // What is there now; a Codex session may have been compressed since.
+    const existingPath = codexPaths.get(sessionId) ?? path.join(slugDir, `${sessionId}.jsonl`);
+    const localMainPath = existingPath.replace(/\.zst$/, '');
 
     // Iteration-aware conflict handling. When both sides know the
     // session's source mtime (via entry.sourceMtimeMs, introduced in
@@ -172,7 +191,7 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
     //
     // Legacy entries (no sourceMtimeMs) fall back to the previous
     // "skip unless --overwrite" rule so older bundles still import.
-    const mainExists = await pathExists(localMainPath);
+    const mainExists = await pathExists(existingPath);
     let overwritingThisEntry = false;
     if (mainExists) {
       if (entry.sourceMtimeMs === undefined) {
@@ -186,7 +205,7 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
         }
         overwritingThisEntry = true;
       } else {
-        const localStat = await stat(localMainPath);
+        const localStat = await stat(existingPath);
         // A transcript this tool imported and nothing has touched since
         // counts as the source mtime it was imported from.
         const localMs = effectiveMtimeMs(importState, localMainPath, localStat.mtimeMs);
@@ -222,6 +241,7 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
     let importedArtifacts = 0;
     let sidecarCount = 0;
     for (const artifact of entry.artifacts) {
+      if (isCodex && artifact.kind !== 'transcript') continue;
       const src = path.join(sourceBase, artifact.bundlePath);
       if (!(await pathExists(src))) {
         console.warn(
@@ -230,7 +250,7 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
         continue;
       }
 
-      const dst = importDestination(slugDir, sessionId, artifact);
+      const dst = isCodex ? localMainPath : importDestination(slugDir, sessionId, artifact);
       await mkdir(path.dirname(dst), { recursive: true });
 
       // Tool results are opaque text whatever their extension — never
@@ -249,6 +269,9 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
         const content = await readFile(src, 'utf-8');
         await writeFile(dst, rewriteString(content), 'utf-8');
       }
+
+      // The compressed copy is the version this one replaces.
+      if (isCodex && existingPath !== localMainPath) await rm(existingPath, { force: true });
 
       importedArtifacts++;
       if (artifact.kind !== 'transcript') sidecarCount++;
@@ -270,7 +293,7 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
     const title = rewriteString(entry.title ?? '(untitled)');
     const sidecarNote = sidecarCount > 0 ? ` + ${sidecarCount} sidecar(s)` : '';
     console.log(
-      `  Imported: ${sessionId}.jsonl — ${title} (${importedArtifacts} artifact(s)${sidecarNote})`,
+      `  Imported: ${isCodex ? 'Codex session ' : ''}${sessionId}${isCodex ? '' : '.jsonl'} — ${title} (${importedArtifacts} artifact(s)${sidecarNote})`,
     );
     const transcript = entry.artifacts.find((a) => a.kind === 'transcript');
     // Keep the sender's uncommitted code outside the checkout and say how
@@ -283,7 +306,8 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
       receiverHasCommit: entry.context?.commit
         ? await hasCommit(projectRoot, entry.context.commit)
         : undefined,
-      transcriptBytes: transcript?.bytes,
+      // Most of a Codex rollout is UI events, so its size says nothing about the cost of resuming.
+      transcriptBytes: isCodex ? undefined : transcript?.bytes,
       resumeBytes: transcript?.resumeBytes,
     });
     for (const warning of warnings) console.log(`    ! ${warning}`);
@@ -297,7 +321,7 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
       await rm(patchPath, { force: true }); // from an earlier round
     }
     importedCount++;
-    importedIds.push(sessionId);
+    (isCodex ? importedCodexIds : importedIds).push(sessionId);
   }
 
   if (importStateChanged) await writeImportState(importState);
@@ -329,7 +353,7 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
       }
       await mkdir(path.dirname(dst), { recursive: true });
       const content = await readFile(src, 'utf-8');
-      await writeFile(dst, rewriteString(content), 'utf-8');
+      await writeFile(dst, rewriteForClaude(content), 'utf-8');
       memImported++;
     }
     console.log(`Imported ${memImported} memory file(s) into ${memDest}`);
@@ -356,6 +380,11 @@ export async function importCommand(projectRoot: string, options: ImportOptions)
         '--allow-account-switch; without it they offer a copy with a new ID. ' +
         "Older versions don't know the flag: leave it off there.",
     );
+  }
+  if (importedCodexIds.length > 0) {
+    console.log('Resume in Codex with:');
+    for (const id of importedCodexIds.slice(0, 3)) console.log(`  codex resume ${id}`);
+    if (importedCodexIds.length > 3) console.log('  (or pick from `codex resume`)');
   }
 }
 

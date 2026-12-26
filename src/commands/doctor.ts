@@ -13,6 +13,7 @@ import { collectEnvSecrets } from '../core/envSecrets.js';
 import { readManifest } from '../core/manifest.js';
 import { parseCustomPatterns } from '../core/redactor.js';
 import { extractSessionMeta } from '../core/session.js';
+import { codexTool } from '../core/sessionTool.js';
 import {
   findProjectStoreDir,
   getClaudeProjectsDir,
@@ -21,6 +22,7 @@ import {
 import {
   isOlderVersion,
   LAST_VERIFIED_CLAUDE_CODE,
+  LAST_VERIFIED_CODEX,
   REFRESH_BUNDLES_BEFORE,
   TOOL_VERSION,
 } from '../core/version.js';
@@ -68,10 +70,11 @@ export async function runDoctor(
   // --- Local sessions ---
   const storeDir = await findProjectStoreDir(projectRoot);
   const sessionFiles = await listProjectSessionFiles(projectRoot);
+  const codexFiles = await codexTool.listSessions(projectRoot);
   let identityFound = false;
   if (!storeDir || sessionFiles.length === 0) {
     add(
-      'warn',
+      codexFiles.length > 0 ? 'info' : 'warn',
       'Local sessions',
       `none found for this directory (looked under ${getClaudeProjectsDir()})`,
     );
@@ -109,6 +112,17 @@ export async function runDoctor(
     } else {
       add('ok', 'Claude Code', `${newestVersion} (verified up to ${LAST_VERIFIED_CLAUDE_CODE})`);
     }
+  }
+
+  if (codexFiles.length > 0) {
+    const { toolVersion } = await codexTool.extractMeta(codexFiles[0]);
+    const newer = toolVersion !== undefined && isOlderVersion(LAST_VERIFIED_CODEX, toolVersion);
+    add(
+      newer ? 'warn' : 'ok',
+      'Codex sessions',
+      `${codexFiles.length} (export them with --codex); newest started with Codex ` +
+        `${toolVersion ?? 'of an unrecorded version'}, verified up to ${LAST_VERIFIED_CODEX}`,
+    );
   }
 
   // --- Shared bundles ---

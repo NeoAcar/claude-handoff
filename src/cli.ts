@@ -20,7 +20,7 @@ const program = new Command();
 
 program
   .name('claude-handoff')
-  .description('Make Claude Code session context portable between machines via git')
+  .description('Move Claude Code and Codex sessions between machines and people')
   .version(TOOL_VERSION);
 
 program
@@ -37,6 +37,7 @@ program
   )
   .option('--no-memory', "Leave the project's auto-memory files out")
   .option('--no-code', 'Leave out uncommitted changes to files the session edited')
+  .option('--codex', "Export this project's Codex sessions instead of Claude Code's", false)
   .option('--dry-run', 'Show what would be exported, write nothing', false)
   .addOption(new Option('--session <id|title>').hideHelp())
   .addOption(new Option('--since <date>').hideHelp())
@@ -53,7 +54,7 @@ program
       'Less common options (details in the README):',
       '  --since <date>       only sessions started on or after an ISO date',
       '  --author <name>      name recorded in the bundle (default: git user.name)',
-      '  --keep-signatures    keep signed thinking blocks (receiver must share your API key)',
+      '  --keep-signatures    keep signed or encrypted thinking (receiver must share your account)',
       '  --force              export even if the shared bundle looks newer than your copy',
       '  --no-env-scan        do not scrub values found in .env files and the environment',
       '  --no-redact --i-know-what-im-doing   turn redaction off entirely',
@@ -62,6 +63,7 @@ program
   .action(async (session: string | undefined, opts) => {
     await run(async () => {
       const options = {
+        tool: opts.codex ? ('codex' as const) : ('claude' as const),
         dryRun: opts.dryRun,
         noRedact: !opts.redact,
         iKnowWhatImDoing: opts.iKnowWhatImDoing,

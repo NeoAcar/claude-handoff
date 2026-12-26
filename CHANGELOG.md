@@ -8,6 +8,14 @@ All notable changes to `@neoacar/claude-handoff`. The format follows
 
 ### Added
 
+- **Codex sessions.** `export --codex` hands a Codex CLI session to
+  another machine or person, `import` recognises it, and `codex resume`
+  continues it with messages and tool calls intact. Reasoning and
+  compaction summaries are encrypted for the sender's account: reasoning
+  is left out, and a summary is replaced by the assistant's own earlier
+  messages. `--keep-signatures` keeps both for the same account. Bundles
+  with a Codex session use manifest schema 3, so older versions stop
+  with an error instead of putting it in Claude Code's store.
 - **Windows support.** Export and import work on native Windows, and
   sessions move between Windows and Linux in both directions. Paths are
   recognised in every spelling a transcript uses (`C:\Users\…`, the same
@@ -20,6 +28,11 @@ All notable changes to `@neoacar/claude-handoff`. The format follows
 
 ### Fixed
 
+- Paths are rewritten before any character that can't continue a file
+  name. `<cwd>/home/you/app</cwd>`, `/home/you/app[0]` and a path ending
+  a sentence used to keep the sender's path.
+- Paths and secrets in JSON object keys are rewritten and redacted, not
+  only those in values.
 - Import shows a session's title with the local path instead of
   `{{PROJECT_ROOT}}`.
 

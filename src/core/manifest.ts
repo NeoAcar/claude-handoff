@@ -53,6 +53,10 @@ export interface BundleArtifact {
 
 export interface ManifestEntry {
   sessionId: string;
+  /** The tool the session belongs to. Absent means Claude Code. */
+  tool?: 'codex';
+  /** Codex only: the rollout's file name, which holds its start time. */
+  rolloutName?: string;
   author: string;
   exportedAt: string;
   /**
@@ -137,6 +141,13 @@ export interface Manifest {
 
 export const SCHEMA_VERSION = 2;
 
+/**
+ * Written instead when a bundle holds sessions of a tool other than
+ * Claude Code. Versions before 0.5.0 would put those into Claude Code's
+ * store; the higher number makes them stop with an error.
+ */
+export const SCHEMA_VERSION_TOOLS = 3;
+
 export function createEmptyManifest(toolVersion: string): Manifest {
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -159,20 +170,30 @@ export async function readManifest(sharedDir: string): Promise<Manifest | null> 
     schemaVersion?: number;
   };
   const version = parsed.schemaVersion ?? 1;
-  if (version === SCHEMA_VERSION) {
-    return parsed as Manifest;
+  if (version === SCHEMA_VERSION || version === SCHEMA_VERSION_TOOLS) {
+    const manifest = parsed as Manifest;
+    const unknown = manifest.sessions.find((s) => s.tool !== undefined && s.tool !== 'codex');
+    if (unknown) {
+      throw new Error(
+        `The bundle holds a session of ${JSON.stringify(unknown.tool)}, which this version doesn't know. Update claude-handoff.`,
+      );
+    }
+    return manifest;
   }
   if (version === 1) {
     return migrateV1(parsed as V1Manifest);
   }
   throw new Error(
-    `Unknown manifest schemaVersion ${version}. This tool supports v1 (read-only) and v${SCHEMA_VERSION} (read/write).`,
+    `Unknown manifest schemaVersion ${version}. This tool supports v1 (read-only) to v${SCHEMA_VERSION_TOOLS}; a newer claude-handoff may read it.`,
   );
 }
 
 export async function writeManifest(sharedDir: string, manifest: Manifest): Promise<void> {
   const manifestPath = path.join(sharedDir, '.manifest.json');
-  const normalized: Manifest = { ...manifest, schemaVersion: SCHEMA_VERSION };
+  const schemaVersion = manifest.sessions.some((s) => s.tool !== undefined)
+    ? SCHEMA_VERSION_TOOLS
+    : SCHEMA_VERSION;
+  const normalized: Manifest = { ...manifest, schemaVersion };
   await writeFile(manifestPath, JSON.stringify(normalized, null, 2) + '\n', 'utf-8');
 }
 

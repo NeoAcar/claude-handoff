@@ -8,6 +8,8 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
+import * as zlib from 'node:zlib';
 import { extractAccountIdentity } from './sanitizeRecord.js';
 import type { AccountIdentity } from './sanitizeRecord.js';
 import { titleFromRecord, truncateTitle } from './title.js';
@@ -43,6 +45,8 @@ export interface SessionMeta {
   stats: StreamStats;
   /** Claude Code version that wrote the most recent record carrying one. */
   claudeCodeVersion?: string;
+  /** The same, for sessions of another tool (Codex). */
+  toolVersion?: string;
   /** Account identifiers Claude Code recorded in this transcript. */
   identity: AccountIdentity;
   /**
@@ -150,6 +154,56 @@ export function matchesSessionSelector(
 
 // --- Streaming read ---
 
+/** Open a session file as text, decompressing `.zst` (Codex compresses idle sessions). */
+function openSessionFile(filePath: string): Readable {
+  const file = createReadStream(filePath);
+  if (!filePath.endsWith('.zst')) return file;
+  // Added in Node 22.15 / 23.8; the package supports Node 20.
+  const createDecompress = (zlib as { createZstdDecompress?: () => NodeJS.ReadWriteStream })
+    .createZstdDecompress;
+  if (!createDecompress) {
+    file.destroy();
+    throw new Error(
+      `${filePath} is compressed, and Node ${process.versions.node} can't read it. ` +
+        'Use Node 22.15 or newer.',
+    );
+  }
+  const decompress = createDecompress() as unknown as Readable & NodeJS.WritableStream;
+  file.on('error', (err) => decompress.destroy(err));
+  decompress.on('close', () => file.destroy());
+  file.pipe(decompress);
+  return decompress;
+}
+
+/** The file's lines, one at a time. Read errors are thrown to the caller. */
+async function* readLines(filePath: string): AsyncGenerator<string> {
+  const input = openSessionFile(filePath);
+  const rl = createInterface({ input, crlfDelay: Infinity });
+  let failure: Error | undefined;
+  input.on('error', (err: Error) => {
+    failure = err;
+    rl.close();
+  });
+  try {
+    for await (const line of rl) yield line;
+  } finally {
+    input.destroy();
+  }
+  if (failure) throw failure;
+}
+
+/** The first record of a file, without reading further; undefined if it can't be read. */
+export async function readFirstRecord(filePath: string): Promise<SessionRecord | undefined> {
+  try {
+    for await (const line of readLines(filePath)) {
+      if (line.trim() !== '') return JSON.parse(line) as SessionRecord;
+    }
+  } catch {
+    // unreadable or not JSON
+  }
+  return undefined;
+}
+
 /**
  * Stream records from a JSONL file, calling `onRecord` for each line.
  *
@@ -164,12 +218,9 @@ export async function streamRecords(
   filePath: string,
   onRecord: (record: SessionRecord, lineNumber: number) => void,
 ): Promise<StreamStats> {
-  const stream = createReadStream(filePath, { encoding: 'utf-8' });
-  const rl = createInterface({ input: stream, crlfDelay: Infinity });
-
   const stats = emptyStats();
   let lineNumber = 0;
-  for await (const line of rl) {
+  for await (const line of readLines(filePath)) {
     lineNumber++;
     const trimmed = line.trim();
     if (trimmed.length === 0) continue;
@@ -221,7 +272,7 @@ export interface ExtractMetaOptions {
 }
 
 /** Call `fn` on every string inside a JSON-compatible value. */
-function forEachString(value: unknown, fn: (s: string) => void): void {
+export function forEachString(value: unknown, fn: (s: string) => void): void {
   if (typeof value === 'string') fn(value);
   else if (Array.isArray(value)) for (const item of value) forEachString(item, fn);
   else if (value !== null && typeof value === 'object') {
@@ -415,11 +466,8 @@ export async function transformSession(
   const stats = emptyStats();
 
   async function* generateTransformed(): AsyncGenerator<SessionRecord> {
-    const stream = createReadStream(inputPath, { encoding: 'utf-8' });
-    const rl = createInterface({ input: stream, crlfDelay: Infinity });
-
     let lineNumber = 0;
-    for await (const line of rl) {
+    for await (const line of readLines(inputPath)) {
       lineNumber++;
       const trimmed = line.trim();
       if (trimmed.length === 0) continue;

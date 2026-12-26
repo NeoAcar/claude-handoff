@@ -31,6 +31,8 @@ npm run lint:fix      # Auto-fix formatting
   - `archive.ts` — single-file tar.gz archives with checksums
   - `version.ts` — tool version and compatibility baselines
   - `codePatch.ts` — uncommitted code as a git patch; import never applies it
+  - `sessionTool.ts` — what differs per tool (Claude Code, Codex); a new tool is added here
+  - `codexStore.ts`, `codexRecord.ts` — Codex session files, and what in them is tied to an account
   - `importState.ts` — what import wrote, so untouched imports count as in sync
 - Tests mirror source: `src/core/paths.ts` → `test/core/paths.test.ts`
 - No runtime dependency beyond `commander` and native Node APIs unless justified in PR
@@ -57,7 +59,7 @@ Always inspect a real session file before assuming fields. Do not invent field n
 `--no-redact` requires a second confirmation flag (`--i-know-what-im-doing`). The redactor's job is to reduce risk, not to guarantee safety — the README must say this clearly.
 
 **Never modify user source files.**
-This tool only touches files inside `~/.claude/` and `.claude-shared/`. It must never write to, move, or delete anything in the user's code directories.
+This tool only touches files inside `~/.claude/`, `~/.codex/sessions/` and `.claude-shared/`. It must never write to, move, or delete anything in the user's code directories.
 
 **Never auto-commit or auto-stage.**
 The tool writes files into `.claude-shared/`. Humans run `git add` and `git commit`. Do not call git from the tool.

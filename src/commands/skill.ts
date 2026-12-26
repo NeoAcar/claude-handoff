@@ -36,12 +36,16 @@ If the command is missing, tell the user to install it with \`npm install -g @ne
 4. Report what the command printed: which sessions, how many redactions and of which kinds. Name the files whose uncommitted changes the bundle carries (\`--no-code\` leaves them out). If it notes files that are neither committed nor carried, tell the user before they share: the receiver won't have those changes unless they are committed and pushed.
 5. For the repo route, tell the user to review \`git diff .claude-shared/\` and commit it themselves.
 
+For a Codex session of this project, add \`--codex\` to the export commands. It can only be resumed in Codex, not in Claude Code.
+
 ## Receiving
 
 - From the repo, after \`git pull\`: \`claude-handoff import\`
 - From a file: \`claude-handoff import <file>\`
 
 Then give the user the \`claude --resume <id> --allow-account-switch\` line the command printed, and pass on any warnings it printed (a missing commit, edits the sender never committed). If it printed a \`git apply\` command for the sender's uncommitted changes, show it with the file names and let the user decide; run it only if they say so. The flag is needed because the bundle carries no account ID, so Claude Code treats the session as started under another account; tell the user that, and that Claude Code versions too old to know the flag resume it without one.
+
+A Codex session prints a \`codex resume <id>\` line instead; give the user that one.
 
 ## Rules
 

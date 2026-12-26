@@ -409,6 +409,30 @@ works with them carried as they are (after path rewriting and redaction).
 - Git for Windows checks text out with CRLF by default; `git apply` still
   applies an LF patch to it.
 
+### Codex CLI (checked December 2026, codex-cli 0.180.0)
+
+From 42 rollouts on Linux and 108 on Windows, written by 0.118–0.180.
+
+- `~/.codex/sessions/YYYY/MM/DD/rollout-<local time>-<thread id>.jsonl`,
+  `CODEX_HOME` moves it. Idle ones get compressed to `.jsonl.zst` (98 of
+  the 108). `session_index.jsonl` holds thread names. The sqlite files
+  are built from the rollouts: a home with only rollouts lists and
+  resumes them.
+- Lines are `{timestamp, ordinal, type, payload}`. All of them had
+  `history_mode: "paginated"`: user turns are `event_msg` /
+  `item_completed` with a `UserMessage` item. The older `user_message`
+  event works too. With neither, `codex resume` doesn't list the session.
+- `FileChange` items key their changes by absolute path.
+- `response_item` / `reasoning` carries `encrypted_content`. After a
+  compaction, `compacted.replacement_history` holds the user's messages
+  in the clear and one `compaction` item that is only ciphertext.
+- `session_meta.creator_user_id` / `creator_account_id` name the account.
+  Without them, listing and resuming still work.
+- Resuming sends the full history to the model from the rollout, also
+  after the file was replaced by a longer one.
+- Checked offline against a stand-in for the Responses API. Whether
+  OpenAI accepts another account's ciphertext was not tried.
+
 ## Flags / Deviations from SPEC
 
 1. **`sessions-index.json` does not exist.** SPEC Sections 5.1, 5.2, and 8 reference it. The HANDOFF.md generator must parse metadata from JSONL files directly instead.

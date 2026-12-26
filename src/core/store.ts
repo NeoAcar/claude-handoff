@@ -119,7 +119,7 @@ export async function findProjectStoreDir(projectRoot: string): Promise<string |
 }
 
 /** Compare names or paths, ignoring case when the project path is a Windows one. */
-function sameOnThisSystem(a: string, b: string, projectPath: string): boolean {
+export function sameOnThisSystem(a: string, b: string, projectPath: string): boolean {
   return a === b || (isWindowsPath(projectPath) && a.toLowerCase() === b.toLowerCase());
 }
 

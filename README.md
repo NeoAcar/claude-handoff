@@ -7,6 +7,7 @@
 Move or share Claude Code sessions with another machine or a teammate,
 through git or a single file. Local paths are rewritten, secrets are
 redacted, and `claude --resume` picks the session up on the other side.
+[Codex sessions](#codex) work too.
 
 Claude Code keeps every conversation in `~/.claude/projects/` on your
 local machine — full transcripts, decisions, tool calls, accumulated
@@ -159,6 +160,37 @@ long conversation that ran out of context continues in a new session
 with the same title; those are marked "continues an earlier session".
 The newest one is enough to pick up where it ended.
 
+### Codex
+
+```
+claude-handoff export --codex              pick from this project's Codex sessions
+claude-handoff export --codex "<words>" -o as one file; -n, --all and the rest work too
+claude-handoff import                      the same command; it knows which tool each is for
+codex resume <id>                          the line import prints
+```
+
+A Codex session is resumed in Codex, a Claude Code session in Claude
+Code; there is no conversion between the two. Messages, tool calls and
+their output, and uncommitted changes come along, with paths rewritten
+and secrets redacted as usual.
+
+Codex encrypts two things for the account that made them, so they
+can't be read under another one:
+
+- **Reasoning** is left out.
+- **Compaction summaries.** After a long conversation is compacted, Codex
+  keeps your messages readable and folds everything it did itself into an
+  encrypted summary. Export puts Codex's own earlier messages from the
+  transcript (the last 40,000 characters or so) in its place.
+
+If the receiver uses the **same** account, `--keep-signatures` keeps
+both as they are.
+
+Not carried: subagent threads (what they reported back is in the main
+session), attached image files, and Codex's memories. Sessions forked
+from another one can't be exported yet. Codex compresses idle sessions
+to `.jsonl.zst`; reading those needs Node 22.15 or newer.
+
 ### Import
 
 `claude-handoff import` reads `.claude-shared/`; `claude-handoff import
@@ -177,7 +209,8 @@ changes and takes the bundle. Pass it only when you mean to.
 --since <date>       only sessions started on or after an ISO date
 --author <name>      name recorded in the bundle (default: git user.name)
 --keep-signatures    keep signed thinking blocks (default: strip them, to
-                     avoid API 400s after resuming under another API key)
+                     avoid API 400s after resuming under another API key);
+                     with --codex, keep what is encrypted for your account
 --force              export even if the shared bundle looks newer than
                      your local copy
 --no-env-scan        do not scrub values found in .env files and
@@ -272,7 +305,7 @@ the file without installing it.
   redaction, the project's `.env` files; `.env` values are used in
   memory only and are never written anywhere. It writes to
   `.claude-shared/`, `.claude-handoff/` (local log), the receiver's
-  `~/.claude/`, and an archive file only where you name one.
+  `~/.claude/` (or `~/.codex/sessions/`), and an archive file only where you name one.
 - **It cleans what you share, not what the model saw.** Redaction runs
   when a session is exported. It does not stop a secret from reaching
   Claude during the session — a `cat .env` or a stray `env` in a shell
@@ -390,7 +423,8 @@ the `git apply` command that import prints.
 
 ### Does it work with Codex or other agents?
 
-No, only Claude Code.
+Codex, yes: add `--codex` when exporting ([details](#codex)). Other
+agents, no. A session stays with its tool; it isn't converted.
 
 ## Development
 
@@ -399,7 +433,7 @@ git clone https://github.com/NeoAcar/claude-handoff
 cd claude-handoff
 npm install
 npm run build
-npm test               # vitest, ~270 tests
+npm test               # vitest, ~430 tests
 npm run lint           # prettier --check + tsc --noEmit
 npm link               # optional: make `claude-handoff` available globally
 ```
@@ -417,6 +451,8 @@ a teammate (or you, on another machine) can `/resume` it there with the
 original machine switched off. Last verified end-to-end (export →
 import → `claude --resume`) against Claude Code 2.1.357.
 `claude-handoff doctor` tells you if your Claude Code is newer than that.
+For Codex, 0.180.0 was checked by resuming imported sessions against a
+local stand-in for the API.
 
 ## Related discussions
 

@@ -11,6 +11,7 @@ import {
 } from '../core/store.js';
 import { listSessionFiles, extractSessionMeta, sessionTitle } from '../core/session.js';
 import { readManifest } from '../core/manifest.js';
+import { codexTool } from '../core/sessionTool.js';
 import { effectiveMtimeMs, readImportState } from '../core/importState.js';
 
 export interface StatusOptions {
@@ -65,6 +66,21 @@ export async function statusCommand(
     }
   }
 
+  // Codex sessions, only when there are any.
+  const codexFiles = await codexTool.listSessions(projectRoot);
+  if (codexFiles.length > 0) {
+    console.log(`\nLocal Codex sessions (${await codexTool.describeStore(projectRoot)}):`);
+    for (const f of codexFiles) {
+      const [meta, fileStat] = await Promise.all([codexTool.extractMeta(f), stat(f)]);
+      const changedMs = effectiveMtimeMs(importState, f, fileStat.mtimeMs);
+      const fresh = lastExportMs !== undefined && changedMs > lastExportMs ? ' *' : '';
+      console.log(
+        `  ${meta.sessionId}${fresh} — ${sessionTitle(meta) ?? '(untitled)'} ` +
+          `(${meta.recordCount} records, ${humanSize(fileStat.size)}, ${humanAge(fileStat.mtimeMs)})`,
+      );
+    }
+  }
+
   console.log();
 
   // Shared sessions. Prefer the manifest when present — it tells us
@@ -83,7 +99,10 @@ export async function statusCommand(
         : `${entry.artifacts.length} artifact(s)`;
       const sideNote = sidecarCount > 0 ? `, ${sidecarCount} sidecar(s)` : '';
       const sizeNote = transcript?.bytes ? `, ${humanSize(transcript.bytes)}` : '';
-      console.log(`  ${entry.sessionId} — ${title} (${recordNote}${sideNote}${sizeNote})`);
+      const toolNote = entry.tool === 'codex' ? '[Codex] ' : '';
+      console.log(
+        `  ${entry.sessionId} — ${toolNote}${title} (${recordNote}${sideNote}${sizeNote})`,
+      );
       if (options.verbose) {
         console.log(`      exported by ${entry.author} at ${entry.exportedAt}`);
         if (entry.totalRedactionHits > 0) {

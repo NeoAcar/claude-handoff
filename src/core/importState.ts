@@ -37,7 +37,8 @@ export function importStatePath(home: string = os.homedir()): string {
 }
 
 export function importStateKey(transcriptPath: string): string {
-  return path.resolve(transcriptPath);
+  // Codex compresses idle sessions in place; it is still the same transcript.
+  return path.resolve(transcriptPath).replace(/\.zst$/, '');
 }
 
 /** Missing or unreadable state is an empty state: every file then counts by its real mtime. */
