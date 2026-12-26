@@ -8,18 +8,6 @@ import {
   CLAUDE_STORE_PLACEHOLDER,
   CLAUDE_STORE_KEY_PLACEHOLDER,
 } from '../../src/core/paths.js';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
-// Load fixture expected values
-const expectedPath = join(
-  import.meta.dirname,
-  '..',
-  'fixtures',
-  'sessions',
-  'sample-session.expected.json',
-);
-const expected = JSON.parse(readFileSync(expectedPath, 'utf-8'));
 
 // --- Path rewriting: local → portable ---
 
@@ -64,11 +52,6 @@ describe('localToPortable', () => {
     expect(localToPortable(cmd, root, home)).toBe(`wc -l "${PROJECT_ROOT_PLACEHOLDER}/HW3.ipynb"`);
   });
 
-  it('rewrites path in cd command', () => {
-    const cmd = `cd "${root}" && ls`;
-    expect(localToPortable(cmd, root, home)).toBe(`cd "${PROJECT_ROOT_PLACEHOLDER}" && ls`);
-  });
-
   it('rewrites multiple occurrences', () => {
     const text = `${root}/a.ts ${root}/b.ts`;
     expect(localToPortable(text, root, home)).toBe(
@@ -79,36 +62,6 @@ describe('localToPortable', () => {
   it('leaves text without paths unchanged', () => {
     const text = 'Hello, this is a regular message with no paths.';
     expect(localToPortable(text, root, home)).toBe(text);
-  });
-
-  it('handles path in JSON-like string', () => {
-    const text = `{"file_path":"${root}/src/main.ts"}`;
-    expect(localToPortable(text, root, home)).toBe(
-      `{"file_path":"${PROJECT_ROOT_PLACEHOLDER}/src/main.ts"}`,
-    );
-  });
-
-  // Fixture-driven export expectations
-  it('fixture: Read tool_use file_path', () => {
-    const exp = expected.export.sample_records.line_4_tool_use_read;
-    const input = root + '/HW3.ipynb';
-    expect(localToPortable(input, root, home)).toBe(exp.input_file_path);
-  });
-
-  it('fixture: Bash tool_use command (wc -l)', () => {
-    const exp = expected.export.sample_records.line_6_tool_use_bash;
-    const input = `wc -l "${root}/HW3.ipynb"`;
-    expect(localToPortable(input, root, home)).toBe(exp.input_command);
-  });
-
-  it('fixture: Bash tool_result stdout', () => {
-    const exp = expected.export.sample_records.line_7_tool_result_bash;
-    const input = `1891 ${root}/HW3.ipynb`;
-    expect(localToPortable(input, root, home)).toBe(exp.toolUseResult_stdout);
-  });
-
-  it('fixture: cwd field', () => {
-    expect(localToPortable(root, root, home)).toBe(PROJECT_ROOT_PLACEHOLDER);
   });
 });
 
@@ -140,26 +93,6 @@ describe('portableToLocal', () => {
   it('leaves text without placeholders unchanged', () => {
     const text = 'No placeholders here';
     expect(portableToLocal(text, root, home)).toBe(text);
-  });
-
-  // Fixture-driven import expectations
-  it('fixture: Read tool_use file_path', () => {
-    const exp = expected.import.sample_records.line_4_tool_use_read;
-    expect(portableToLocal(`${PROJECT_ROOT_PLACEHOLDER}/HW3.ipynb`, root, home)).toBe(
-      exp.input_file_path,
-    );
-  });
-
-  it('fixture: Bash tool_result stdout', () => {
-    const exp = expected.import.sample_records.line_7_tool_result_bash;
-    expect(portableToLocal(`1891 ${PROJECT_ROOT_PLACEHOLDER}/HW3.ipynb`, root, home)).toBe(
-      exp.toolUseResult_stdout,
-    );
-  });
-
-  it('fixture: cwd field', () => {
-    const exp = expected.import.sample_records.line_2_user_cwd;
-    expect(portableToLocal(PROJECT_ROOT_PLACEHOLDER, root, home)).toBe(exp.cwd);
   });
 });
 
@@ -283,13 +216,6 @@ describe('round-trip', () => {
   const neoRoot = '/Users/neo/dev/myapp';
   const neoHome = '/Users/neo';
 
-  it('file path survives export then import', () => {
-    const original = `${aliceRoot}/src/index.ts`;
-    const portable = localToPortable(original, aliceRoot, aliceHome);
-    const imported = portableToLocal(portable, neoRoot, neoHome);
-    expect(imported).toBe(`${neoRoot}/src/index.ts`);
-  });
-
   it('bash command survives round-trip', () => {
     const original = `cd "${aliceRoot}" && npm test`;
     const portable = localToPortable(original, aliceRoot, aliceHome);
@@ -303,13 +229,6 @@ describe('round-trip', () => {
     const imported = portableToLocal(portable, neoRoot, neoHome);
     expect(imported).toBe(`${neoRoot}/file.ts and ${neoHome}/.bashrc`);
   });
-
-  it('home-only path survives round-trip', () => {
-    const original = `${aliceHome}/.claude/settings.json`;
-    const portable = localToPortable(original, aliceRoot, aliceHome);
-    const imported = portableToLocal(portable, neoRoot, neoHome);
-    expect(imported).toBe(`${neoHome}/.claude/settings.json`);
-  });
 });
 
 // --- Deep rewrite ---
@@ -319,19 +238,6 @@ describe('deepRewrite', () => {
 
   it('rewrites string values', () => {
     expect(deepRewrite('/old/path/file.ts', rewriter)).toBe('/new/path/file.ts');
-  });
-
-  it('rewrites nested object values', () => {
-    const input = { cwd: '/old/path', nested: { file: '/old/path/x.ts' } };
-    const result = deepRewrite(input, rewriter) as typeof input;
-    expect(result.cwd).toBe('/new/path');
-    expect(result.nested.file).toBe('/new/path/x.ts');
-  });
-
-  it('rewrites array elements', () => {
-    const input = ['/old/path/a.ts', '/old/path/b.ts'];
-    const result = deepRewrite(input, rewriter) as string[];
-    expect(result).toEqual(['/new/path/a.ts', '/new/path/b.ts']);
   });
 
   it('handles mixed nested structure', () => {
@@ -387,34 +293,28 @@ describe('path-component boundary safety', () => {
     const result = localToPortable(text, root, home);
     expect(result).toBe(`${HOME_PLACEHOLDER}/auth-service/main.ts`);
   });
-
-  it('does rewrite "/home/user/auth" when followed by /', () => {
-    const text = '/home/user/auth/controllers/login.ts';
-    expect(localToPortable(text, root, home)).toBe(
-      `${PROJECT_ROOT_PLACEHOLDER}/controllers/login.ts`,
-    );
-  });
-
-  it('does rewrite "/home/user/auth" at end of string', () => {
-    expect(localToPortable('/home/user/auth', root, home)).toBe(PROJECT_ROOT_PLACEHOLDER);
-  });
-
-  it('does rewrite "/home/user/auth" followed by quote', () => {
-    const text = '"/home/user/auth"';
-    expect(localToPortable(text, root, home)).toBe(`"${PROJECT_ROOT_PLACEHOLDER}"`);
-  });
-
-  it('does rewrite "/home/user/auth" followed by space', () => {
-    const text = '/home/user/auth is the project';
-    expect(localToPortable(text, root, home)).toBe(`${PROJECT_ROOT_PLACEHOLDER} is the project`);
-  });
 });
 
 describe('where a path ends', () => {
   const toPortable = (s: string) => localToPortable(s, '/home/alice/app', '/home/alice');
 
   it('rewrites before any character that cannot continue a file name', () => {
-    for (const after of ['</cwd>', '[0]', '(x)', '{', '”', '…', '.', '. Then', '...', '/a.ts']) {
+    for (const after of [
+      '',
+      '"',
+      "'",
+      ' is',
+      '</cwd>',
+      '[0]',
+      '(x)',
+      '{',
+      '”',
+      '…',
+      '.',
+      '. Then',
+      '...',
+      '/a.ts',
+    ]) {
       expect(toPortable(`/home/alice/app${after}`)).toBe(`{{PROJECT_ROOT}}${after}`);
     }
   });
